@@ -4,9 +4,11 @@ import assert from "node:assert/strict";
 import { RNG } from "../src/math/rng.js";
 import {
   twoModeMixture, perturb, logDensity, score, normCdf, rightFraction, marginalX,
+  posterior, equalPosteriorX, barrierHeight,
 } from "../src/math/gmm.js";
 import {
   annealedPlan, fixedPlan, initialParticles, LangevinRun, noiseLadder,
+  langevinStep, safeStep, fractionRight,
 } from "../src/samplers/langevin.js";
 
 const mix = twoModeMixture({ sep: 10, std: 1, wRight: 0.8 });
@@ -104,4 +106,66 @@ test("headline result: annealed recovers the 0.2/0.8 weights, fixed does not", (
   const an = new LangevinRun({ mix, plan: annealedPlan(cfg), init, seed: 1 }).run().fractionRight();
   assert.ok(Math.abs(an - truth) < 0.05, `annealed ${an}`);
   assert.ok(Math.abs(fr - truth) > 0.2, `fixed ${fr}`);
+});
+
+test("posteriors sum to one and r_R = ½ exactly on the boundary line", () => {
+  for (const sigma of [0.5, 1, 3]) {
+    const comps = perturb(mix, sigma);
+    for (const [x, y] of [[-6, 0], [0, 2], [3.3, -1]]) {
+      const r = posterior(comps, x, y);
+      assert.ok(Math.abs(r[0] + r[1] - 1) < 1e-12);
+    }
+    const xs = equalPosteriorX(comps);
+    assert.ok(Math.abs(posterior(comps, xs, 1.7)[1] - 0.5) < 1e-9, `σ=${sigma}`);
+    // the heavier right mode pushes the line to the left of the midpoint
+    assert.ok(xs < 0);
+  }
+});
+
+test("without the noise term, Langevin is gradient ascent: it stops at the nearest center", () => {
+  const comps = perturb(mix, 0.5);
+  const xs = Float64Array.from([-2, -7, 1, 8]);
+  const ys = Float64Array.from([1, -2, 0.5, 3]);
+  const rng = new RNG(1);
+  for (let t = 0; t < 400; t++) langevinStep(comps, safeStep(mix, 0.5), xs, ys, rng, 0);
+  const target = [-5, -5, 5, 5];
+  xs.forEach((x, i) => assert.ok(Math.abs(x - target[i]) < 1e-3 && Math.abs(ys[i]) < 1e-3, `particle ${i}`));
+});
+
+test("the demo step size is a fixed fraction of the narrowest variance at each σ", () => {
+  for (const sigma of [0.1, 1, 10]) {
+    const v = 1 + sigma * sigma;
+    assert.ok(Math.abs(safeStep(mix, sigma) / v - 0.1) < 1e-12);
+  }
+});
+
+test("barrier grows as σ shrinks while the split approaches the weights (§3 chart)", () => {
+  let prev = { b: -1, f: 0 };
+  for (const sigma of noiseLadder(10, 0.5, 10)) {
+    const comps = perturb(mix, sigma);
+    const b = barrierHeight(comps);
+    const f = rightFraction(comps);
+    assert.ok(b > prev.b && f > prev.f - 1e-12, `σ=${sigma}`);
+    prev = { b, f };
+  }
+  // the split is essentially final while crossing is still easy
+  const at19 = perturb(mix, 1.89);
+  assert.ok(Math.abs(rightFraction(at19) - 0.8) < 0.01 && barrierHeight(at19) < 3);
+});
+
+test("§3 sandbox: a slow descent follows the split, a quench freezes it", () => {
+  const run = (seed, descent) => {
+    const { xs, ys } = initialParticles("left", 300, seed, mix);
+    const rng = new RNG(seed);
+    const at = (sigma) => langevinStep(perturb(mix, sigma), safeStep(mix, sigma), xs, ys, rng);
+    for (let t = 0; t < 300; t++) at(10);
+    for (let t = 0; t < descent; t++) at(10 * Math.pow(0.5 / 10, (t + 1) / descent));
+    for (let t = 0; t < 300; t++) at(0.5);
+    return fractionRight(xs);
+  };
+  const mean = (f) => [1, 2, 3].reduce((a, s) => a + f(s), 0) / 3;
+  const slow = mean((s) => run(s, 1000));
+  const quench = mean((s) => run(s, 0));
+  assert.ok(slow > 0.76, `slow ${slow}`);
+  assert.ok(quench > 0.55 && quench < 0.68, `quench ${quench}`);
 });

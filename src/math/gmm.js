@@ -91,6 +91,26 @@ function scratch(K) {
   return scratchBuf;
 }
 
+/** Posterior probabilities r_k(x) = π_k N(x; μ_k, v_k I) / p_σ(x). */
+export function posterior(comps, x, y) {
+  const l = comps.map((c) => Math.log(c.w) + logNormal2(x, y, c));
+  const m = Math.max(...l);
+  const e = l.map((v) => Math.exp(v - m));
+  const z = e.reduce((a, b) => a + b, 0);
+  return e.map((v) => v / z);
+}
+
+/**
+ * For two components with equal variance v (true here: both have s² + σ²),
+ * the set where r_L = r_R = ½ is the vertical line
+ *   x₁* = (μ_L + μ_R)/2 − v log(π_R / π_L) / (μ_R − μ_L).
+ * The weights move only this line; the score on either side does not see them.
+ */
+export function equalPosteriorX(comps) {
+  const [L, R] = comps[0].mx < comps[1].mx ? comps : [comps[1], comps[0]];
+  return (L.mx + R.mx) / 2 - (L.v * Math.log(R.w / L.w)) / (R.mx - L.mx);
+}
+
 /** Standard normal CDF Φ via erf (Abramowitz & Stegun 7.1.26, |error| < 1.5e-7). */
 export function normCdf(t) {
   const z = Math.abs(t) / Math.SQRT2;

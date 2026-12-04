@@ -10,10 +10,13 @@ export const state = {
   // §1 score explorer
   sigmaExplore: 1,
   showArrows: true,
-  // §2 single-level Langevin trajectories
+  // §2 one noise level
   sigmaTraj: 0.5,
   trajNoise: true,
   trajInit: "left",
+  // §3 the scheduler sandbox
+  sigmaAnneal: 10,
+  annealInit: "left",
   // §4 comparison
   init: "uniform",
   n: 1000,
@@ -34,11 +37,12 @@ export function onChange(fn) {
   listeners.push(fn);
 }
 
+/** Update values; listeners hear only about keys whose value actually changed. */
 export function set(patch) {
+  const keys = Object.keys(patch).filter((k) => state[k] !== patch[k]);
   Object.assign(state, patch);
   syncInputs();
-  const keys = Object.keys(patch);
-  for (const fn of listeners) fn(keys);
+  if (keys.length) for (const fn of listeners) fn(keys);
 }
 
 function fromInput(el) {

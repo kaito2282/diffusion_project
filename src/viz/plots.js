@@ -1,26 +1,73 @@
 // 1-D plots drawn directly on canvas: histogram with analytic curves,
-// line chart of the right-side fraction, seed strip plot, noise ladder.
+// right-side fraction over steps, split-vs-σ chart, x₁ traces, seed strip
+// plot, noise ladder, level progress bar, log-density slice.
 
-import { COLORS, niceStep } from "./canvas.js";
-import { marginalX, perturb, logDensity } from "../math/gmm.js";
+import { COLORS, niceStep, label } from "./canvas.js";
+import { marginalX, perturb, logDensity, rightFraction, barrierHeight } from "../math/gmm.js";
 
 const FONT = "11px system-ui, sans-serif";
 const PAD = { l: 38, r: 10, t: 10, b: 22 };
 
-function frame(ctx, w, h) {
-  return { x0: PAD.l, x1: w - PAD.r, y0: PAD.t, y1: h - PAD.b };
+function frame(ctx, w, h, pad = PAD) {
+  return { x0: pad.l, x1: w - pad.r, y0: pad.t, y1: h - pad.b };
 }
 
-function text(ctx, s, x, y, align = "left", color = COLORS.ink) {
+function text(ctx, s, x, y, align = "left", color = COLORS.ink, font = FONT) {
   ctx.fillStyle = color;
-  ctx.font = FONT;
+  ctx.font = font;
   ctx.textAlign = align;
   ctx.fillText(s, x, y);
 }
 
+function polyline(ctx, pts) {
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  ctx.stroke();
+}
+
+/**
+ * A row of legend entries, right-aligned at xRight.
+ * items: [{ label, color, dash, kind: "line" | "box" | "dot" | "tri" }]
+ */
+function legendRow(ctx, items, xRight, y) {
+  ctx.save();
+  ctx.font = FONT;
+  const widths = items.map((it) => ctx.measureText(it.label).width);
+  let x = xRight - widths.reduce((acc, tw) => acc + 20 + tw + 14, -14);
+  items.forEach((it, k) => {
+    ctx.strokeStyle = it.color;
+    ctx.fillStyle = it.color;
+    if (it.kind === "box") {
+      ctx.globalAlpha = 0.3;
+      ctx.fillRect(x, y - 7, 16, 8);
+      ctx.globalAlpha = 1;
+    } else if (it.kind === "dot") {
+      ctx.beginPath();
+      ctx.arc(x + 8, y - 3, 3.5, 0, 2 * Math.PI);
+      ctx.fill();
+    } else if (it.kind === "tri") {
+      ctx.beginPath();
+      ctx.moveTo(x + 4, y - 7);
+      ctx.lineTo(x + 12, y - 7);
+      ctx.lineTo(x + 8, y);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.lineWidth = it.width || 1.8;
+      ctx.setLineDash(it.dash || []);
+      polyline(ctx, [[x, y - 3], [x + 16, y - 3]]);
+      ctx.setLineDash([]);
+    }
+    text(ctx, it.label, x + 20, y + 1, "left", COLORS.level);
+    x += 20 + widths[k] + 14;
+  });
+  ctx.restore();
+}
+
 /**
  * Histogram of the horizontal coordinate (as a density, so it is comparable
- * to the analytic marginal), plus curves [{ f, color, dash, label }].
+ * to the analytic marginals), plus curves [{ f, color, dash, label }].
+ * With legend = true the curve labels are drawn in a row above the plot.
  */
 export function histogram(ctx, w, h, xs, { color, lo = -14, hi = 14, bins = 56, curves = [], legend = false }) {
   const F = frame(ctx, w, h);
@@ -36,9 +83,10 @@ export function histogram(ctx, w, h, xs, { color, lo = -14, hi = 14, bins = 56, 
   }
   const dens = Array.from(counts, (c) => (n ? c / (n * width) : 0));
   const grid = [];
-  for (let i = 0; i <= 200; i++) grid.push(lo + ((hi - lo) * i) / 200);
+  for (let i = 0; i <= 240; i++) grid.push(lo + ((hi - lo) * i) / 240);
   const curveVals = curves.map((c) => grid.map(c.f));
-  const ymax = 1.1 * Math.max(1e-6, ...dens, ...curveVals.flat());
+  const fitted = curveVals.filter((_, k) => curves[k].fit !== false).flat();
+  const ymax = 1.1 * Math.max(1e-6, ...dens, ...fitted);
   const X = (x) => F.x0 + ((x - lo) / (hi - lo)) * (F.x1 - F.x0);
   const Y = (y) => F.y1 - (y / ymax) * (F.y1 - F.y0);
 
@@ -52,50 +100,28 @@ export function histogram(ctx, w, h, xs, { color, lo = -14, hi = 14, bins = 56, 
     ctx.fillRect(xa, Y(dens[b]), xb - xa - 0.5, F.y1 - Y(dens[b]));
   }
   ctx.globalAlpha = 1;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(F.x0, F.y0 - 2, F.x1 - F.x0, F.y1 - F.y0 + 2);
+  ctx.clip(); // curves with fit: false may be taller than the plot
   curves.forEach((c, k) => {
     ctx.strokeStyle = c.color;
     ctx.lineWidth = c.width || 1.5;
     ctx.setLineDash(c.dash || []);
-    ctx.beginPath();
-    grid.forEach((x, i) => (i ? ctx.lineTo(X(x), Y(curveVals[k][i])) : ctx.moveTo(X(x), Y(curveVals[k][i]))));
-    ctx.stroke();
+    polyline(ctx, grid.map((x, i) => [X(x), Y(curveVals[k][i])]));
   });
+  ctx.restore();
   ctx.setLineDash([]);
   ctx.strokeStyle = COLORS.muted;
   ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(F.x0, F.y1);
-  ctx.lineTo(F.x1, F.y1);
-  ctx.stroke();
+  polyline(ctx, [[F.x0, F.y1], [F.x1, F.y1]]);
   ctx.setLineDash([3, 3]);
-  ctx.beginPath();
-  ctx.moveTo(X(0), F.y0);
-  ctx.lineTo(X(0), F.y1);
-  ctx.stroke();
+  polyline(ctx, [[X(0), F.y0], [X(0), F.y1]]);
   ctx.setLineDash([]);
   const st = niceStep(hi - lo, 7);
   for (let t = Math.ceil(lo / st) * st; t <= hi; t += st) text(ctx, String(Math.round(t)), X(t), h - 6, "center", COLORS.level);
   text(ctx, "density of x₁", 4, legend ? 10 : F.y0 + 8, "left", COLORS.level);
-  if (legend) {
-    F.y0 = 2; // legend row sits above the plot area
-    // laid out left to right, right-aligned as a block
-    ctx.font = FONT;
-    const items = curves.map((c, k) => ({ c, s: k === 0 ? "exact p_σ₁" : "exact, current level" }));
-    const widths = items.map((it) => ctx.measureText(it.s).width);
-    let x = F.x1 - widths.reduce((acc, tw) => acc + 20 + tw + 12, -12);
-    items.forEach(({ c, s: str }, k) => {
-      ctx.strokeStyle = c.color;
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash(c.dash || []);
-      ctx.beginPath();
-      ctx.moveTo(x, F.y0 + 4);
-      ctx.lineTo(x + 16, F.y0 + 4);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      text(ctx, str, x + 20, F.y0 + 8, "left", COLORS.level);
-      x += 20 + widths[k] + 12;
-    });
-  }
+  if (legend) legendRow(ctx, curves.map((c) => ({ label: c.label, color: c.color, dash: c.dash })), F.x1, 10);
   ctx.restore();
 }
 
@@ -103,8 +129,8 @@ export function histogram(ctx, w, h, xs, { color, lo = -14, hi = 14, bins = 56, 
  * Right-side fraction over steps.
  *   series: [{ data, color }]   — one value per step (index = step)
  *   hlines: [{ y, color, dash, label }]
- *   stairs: [{ data, color, dash }]  — e.g. exact fraction of the current level
- *   vlines: [t, …]                   — level boundaries
+ *   stairs: [{ data, color }]   — exact fraction of the current level, drawn as a band
+ *   vlines: [t, …]              — level boundaries
  */
 export function lineChart(ctx, w, h, { T, series = [], hlines = [], stairs = [], vlines = [] }) {
   const F = frame(ctx, w, h);
@@ -114,55 +140,217 @@ export function lineChart(ctx, w, h, { T, series = [], hlines = [], stairs = [],
   ctx.strokeStyle = COLORS.grid;
   ctx.lineWidth = 1;
   for (const y of [0, 0.25, 0.5, 0.75, 1]) {
-    ctx.beginPath();
-    ctx.moveTo(F.x0, Y(y));
-    ctx.lineTo(F.x1, Y(y));
-    ctx.stroke();
+    polyline(ctx, [[F.x0, Y(y)], [F.x1, Y(y)]]);
     text(ctx, y.toFixed(2), F.x0 - 4, Y(y) + 4, "right", COLORS.level);
   }
   ctx.strokeStyle = "#f3f4f6";
-  for (const t of vlines) {
-    ctx.beginPath();
-    ctx.moveTo(X(t), F.y0);
-    ctx.lineTo(X(t), F.y1);
-    ctx.stroke();
-  }
+  for (const t of vlines) polyline(ctx, [[X(t), F.y0], [X(t), F.y1]]);
   for (const s of stairs) {
-    // exact fraction of the current level: a wide translucent band the
-    // annealed curve should run inside of
     ctx.strokeStyle = s.color;
     ctx.globalAlpha = 0.22;
     ctx.lineWidth = 9;
     ctx.lineJoin = "round";
-    ctx.beginPath();
-    s.data.forEach((v, t) => (t ? ctx.lineTo(X(t), Y(v)) : ctx.moveTo(X(t), Y(v))));
-    ctx.stroke();
+    polyline(ctx, s.data.map((v, t) => [X(t), Y(v)]));
     ctx.globalAlpha = 1;
-    if (s.label) text(ctx, s.label, X(0) + 6, Y(s.data[0]) + 18, "left", s.color);
   }
   for (const l of hlines) {
     ctx.strokeStyle = l.color;
     ctx.lineWidth = 1.5;
     ctx.setLineDash(l.dash || [6, 4]);
-    ctx.beginPath();
-    ctx.moveTo(F.x0, Y(l.y));
-    ctx.lineTo(F.x1, Y(l.y));
-    ctx.stroke();
+    polyline(ctx, [[F.x0, Y(l.y)], [F.x1, Y(l.y)]]);
     if (l.label) text(ctx, l.label, F.x1 - 2, Y(l.y) - 4, "right", l.color);
   }
   ctx.setLineDash([]);
   for (const s of series) {
     ctx.strokeStyle = s.color;
     ctx.lineWidth = 2;
-    ctx.beginPath();
-    s.data.forEach((v, t) => (t ? ctx.lineTo(X(t), Y(v)) : ctx.moveTo(X(t), Y(v))));
-    ctx.stroke();
+    polyline(ctx, s.data.map((v, t) => [X(t), Y(v)]));
   }
   text(ctx, "0", X(0), h - 6, "center", COLORS.level);
   text(ctx, String(Math.round(T / 2)), X(T / 2), h - 6, "center", COLORS.level);
   text(ctx, `${T} steps`, F.x1, h - 6, "right", COLORS.level);
   ctx.restore();
 }
+
+// ---- §3: the split and the barrier as functions of σ ------------------------
+
+const splitCache = new Map();
+
+/** Exact right-side fraction and barrier of p_σ on a log grid of σ (cached). */
+function splitCurves(mix, sHi, sLo) {
+  const key = `${JSON.stringify(mix)}|${sHi}|${sLo}`;
+  if (splitCache.has(key)) return splitCache.get(key);
+  const pts = [];
+  const N = 140;
+  for (let i = 0; i <= N; i++) {
+    const s = sHi * Math.pow(sLo / sHi, i / N);
+    const comps = perturb(mix, s);
+    pts.push({ s, frac: rightFraction(comps), barrier: barrierHeight(comps) });
+  }
+  if (splitCache.size > 20) splitCache.delete(splitCache.keys().next().value);
+  splitCache.set(key, pts);
+  return pts;
+}
+
+/**
+ * The chart of §3. Horizontal axis: σ on a log scale, decreasing to the right,
+ * so annealing reads left → right. Left axis: right-side fraction. Right axis:
+ * barrier height in nats, also shown as background shading.
+ *   trail:   [{ s, f }] — the sandbox particles' fraction as σ changed
+ *   current: { s, f }   — where they are now
+ *   ladder:  [σ, …]     — the §4 noise ladder, as ticks
+ */
+export function splitChart(ctx, w, h, { mix, sHi = 20, sLo = 0.3, trail = [], current = null, ladder = [], goal }) {
+  const F = frame(ctx, w, h, { l: 44, r: 44, t: 42, b: 36 });
+  const pts = splitCurves(mix, sHi, sLo);
+  const bmax = Math.max(10, Math.ceil(Math.max(...pts.map((p) => p.barrier))));
+  const X = (s) => F.x0 + ((Math.log(sHi) - Math.log(s)) / (Math.log(sHi) - Math.log(sLo))) * (F.x1 - F.x0);
+  const Y = (f) => F.y1 - f * (F.y1 - F.y0);
+  const YB = (b) => F.y1 - (b / bmax) * (F.y1 - F.y0);
+  ctx.save();
+
+  // background: darker where the barrier is higher ("the door closing")
+  const shade = ctx.createLinearGradient(F.x0, 0, F.x1, 0);
+  for (const p of pts) {
+    const a = 0.28 * Math.min(1, p.barrier / 10);
+    shade.addColorStop((X(p.s) - F.x0) / (F.x1 - F.x0), `rgba(100,116,139,${a.toFixed(3)})`);
+  }
+  ctx.fillStyle = shade;
+  ctx.fillRect(F.x0, F.y0, F.x1 - F.x0, F.y1 - F.y0);
+  text(ctx, "barrier ≈ 0: particles cross freely", F.x0 + 8, F.y0 + 15, "left", "#475569");
+  text(ctx, "barrier high: crossings exponentially rare", F.x1 - 8, F.y0 + 15, "right", "#334155");
+
+  // grid and axes
+  ctx.strokeStyle = "rgba(17,24,39,0.08)";
+  ctx.lineWidth = 1;
+  for (const f of [0, 0.25, 0.5, 0.75, 1]) {
+    polyline(ctx, [[F.x0, Y(f)], [F.x1, Y(f)]]);
+    text(ctx, f.toFixed(2), F.x0 - 5, Y(f) + 4, "right", COLORS.level);
+  }
+  for (const b of [0, 5, 10].filter((b) => b <= bmax)) text(ctx, String(b), F.x1 + 5, YB(b) + 4, "left", COLORS.muted);
+  text(ctx, "right-side fraction", 4, F.y0 - 10, "left", COLORS.level);
+  text(ctx, "barrier (nats)", w - 4, F.y0 - 10, "right", COLORS.muted);
+  for (const s of [20, 10, 5, 2, 1, 0.5, 0.3].filter((s) => s <= sHi && s >= sLo)) {
+    polyline(ctx, [[X(s), F.y1], [X(s), F.y1 + 4]]);
+    text(ctx, String(s), X(s), F.y1 + 15, "center", COLORS.level);
+  }
+  text(ctx, "noise level σ (log scale)   —   annealing runs left → right", (F.x0 + F.x1) / 2, h - 4, "center", COLORS.level);
+
+  // barrier (right axis) and exact fraction (left axis)
+  ctx.strokeStyle = "#9ca3af";
+  ctx.lineWidth = 1.6;
+  ctx.setLineDash([5, 3]);
+  polyline(ctx, pts.map((p) => [X(p.s), YB(p.barrier)]));
+  ctx.setLineDash([]);
+  ctx.strokeStyle = COLORS.truth;
+  ctx.lineWidth = 2.2;
+  polyline(ctx, pts.map((p) => [X(p.s), Y(p.frac)]));
+  if (goal !== undefined) {
+    ctx.setLineDash([2, 4]);
+    ctx.lineWidth = 1.2;
+    polyline(ctx, [[F.x0, Y(goal)], [F.x1, Y(goal)]]);
+    ctx.setLineDash([]);
+    text(ctx, `goal: p_data puts ${goal.toFixed(2)} on the right`, F.x0 + 8, Y(goal) - 6, "left", COLORS.truth);
+  }
+
+  // §4 ladder levels
+  ctx.fillStyle = COLORS.annealed;
+  for (const s of ladder) {
+    if (s > sHi || s < sLo) continue;
+    ctx.beginPath();
+    ctx.moveTo(X(s) - 4, F.y1 - 7);
+    ctx.lineTo(X(s) + 4, F.y1 - 7);
+    ctx.lineTo(X(s), F.y1);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // the particles' path
+  const clampS = (s) => Math.min(sHi, Math.max(sLo, s));
+  if (trail.length > 1) {
+    ctx.strokeStyle = COLORS.annealed;
+    ctx.globalAlpha = 0.85;
+    ctx.lineWidth = 1.8;
+    ctx.lineJoin = "round";
+    polyline(ctx, trail.map((p) => [X(clampS(p.s)), Y(p.f)]));
+    ctx.globalAlpha = 1;
+  }
+  if (current) {
+    const cx = X(clampS(current.s));
+    const cy = Y(current.f);
+    ctx.fillStyle = COLORS.annealed;
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 6, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.stroke();
+    const right = cx > F.x1 - 90;
+    text(ctx, `now ${current.f.toFixed(2)}`, cx + (right ? -10 : 10), cy + 16, right ? "right" : "left", COLORS.annealed, "600 12px system-ui, sans-serif");
+  }
+
+  legendRow(ctx, [
+    { label: "exact split of p_σ", color: COLORS.truth, width: 2.2 },
+    { label: "barrier (right axis)", color: "#9ca3af", dash: [5, 3] },
+    { label: "your particles", color: COLORS.annealed, kind: "dot" },
+    { label: "§4 ladder levels", color: COLORS.annealed, kind: "tri" },
+  ], w - 4, 14);
+  ctx.restore();
+}
+
+// ---- §2: x₁ of a few particles over time -----------------------------------
+
+/**
+ * Horizontal coordinate of a few particles against the step number. The two
+ * modes are horizontal bands; a jump from one band to the other is a crossing,
+ * marked with a ring.
+ */
+export function traceChart(ctx, w, h, { traces, colors, marks = [], t0, t1, means }) {
+  const F = frame(ctx, w, h, { l: 70, r: 12, t: 22, b: 22 });
+  const lo = Math.min(...means) - 6;
+  const hi = Math.max(...means) + 6;
+  const X = (t) => F.x0 + ((t - t0) / Math.max(1, t1 - t0)) * (F.x1 - F.x0);
+  const Y = (v) => F.y1 - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (F.y1 - F.y0);
+  ctx.save();
+  ctx.fillStyle = "#f8fafc";
+  ctx.fillRect(F.x0, F.y0, F.x1 - F.x0, Y(0) - F.y0);
+  ctx.strokeStyle = COLORS.grid;
+  ctx.lineWidth = 1;
+  for (const m of means) polyline(ctx, [[F.x0, Y(m)], [F.x1, Y(m)]]);
+  ctx.setLineDash([3, 3]);
+  ctx.strokeStyle = COLORS.muted;
+  polyline(ctx, [[F.x0, Y(0)], [F.x1, Y(0)]]);
+  ctx.setLineDash([]);
+  text(ctx, "right mode", F.x0 - 6, Y(Math.max(...means)) + 4, "right", COLORS.ink);
+  text(ctx, "left mode", F.x0 - 6, Y(Math.min(...means)) + 4, "right", COLORS.ink);
+  text(ctx, "x₁ = 0", F.x0 - 6, Y(0) + 4, "right", COLORS.level);
+  traces.forEach((tr, k) => {
+    ctx.strokeStyle = colors[k % colors.length];
+    ctx.lineWidth = 1.3;
+    polyline(ctx, tr.filter(([t]) => t >= t0).map(([t, v]) => [X(t), Y(v)]));
+  });
+  const nMarks = marks.reduce((a, mk) => a + mk.filter(([t]) => t >= t0).length, 0);
+  if (nMarks > 60) {
+    label(ctx, `${nMarks} crossings in this window — too many to mark`, F.x1 - 4, F.y0 + 12, "right");
+    marks = [];
+  }
+  marks.forEach((mk, k) => {
+    ctx.strokeStyle = colors[k % colors.length];
+    ctx.lineWidth = 2;
+    for (const [t, v] of mk) {
+      if (t < t0) continue;
+      ctx.beginPath();
+      ctx.arc(X(t), Y(v), 5, 0, 2 * Math.PI);
+      ctx.stroke();
+    }
+  });
+  text(ctx, String(Math.round(t0)), F.x0, h - 6, "left", COLORS.level);
+  text(ctx, `step ${Math.round(t1)}`, F.x1, h - 6, "right", COLORS.level);
+  text(ctx, "x₁ of the 8 highlighted particles over time — a jump between the bands is a crossing (○)", F.x0, 13, "left", COLORS.level);
+  ctx.restore();
+}
+
+// ---- §5 ------------------------------------------------------------------------
 
 /** Final right fraction of each seed for both samplers, with the exact value. */
 export function stripPlot(ctx, w, h, { groups, truth }) {
@@ -172,19 +360,13 @@ export function stripPlot(ctx, w, h, { groups, truth }) {
   ctx.save();
   ctx.strokeStyle = COLORS.grid;
   for (const y of [0, 0.25, 0.5, 0.75, 1]) {
-    ctx.beginPath();
-    ctx.moveTo(F.x0, Y(y));
-    ctx.lineTo(F.x1, Y(y));
-    ctx.stroke();
+    polyline(ctx, [[F.x0, Y(y)], [F.x1, Y(y)]]);
     text(ctx, y.toFixed(2), F.x0 - 4, Y(y) + 4, "right", COLORS.level);
   }
   ctx.strokeStyle = COLORS.truth;
   ctx.setLineDash([6, 4]);
   ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(F.x0, Y(truth));
-  ctx.lineTo(F.x1, Y(truth));
-  ctx.stroke();
+  polyline(ctx, [[F.x0, Y(truth)], [F.x1, Y(truth)]]);
   ctx.setLineDash([]);
   text(ctx, `exact ${truth.toFixed(3)}`, F.x1 - 2, Y(truth) - 5, "right", COLORS.truth);
   groups.forEach((g, k) => {
@@ -202,15 +384,14 @@ export function stripPlot(ctx, w, h, { groups, truth }) {
       const m = g.values.reduce((a, b) => a + b, 0) / g.values.length;
       ctx.strokeStyle = g.color;
       ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(cx - colW * 0.28, Y(m));
-      ctx.lineTo(cx + colW * 0.28, Y(m));
-      ctx.stroke();
+      polyline(ctx, [[cx - colW * 0.28, Y(m)], [cx + colW * 0.28, Y(m)]]);
     }
     text(ctx, g.label, cx, h - 6, "center", g.color);
   });
   ctx.restore();
 }
+
+// ---- ladder ------------------------------------------------------------------
 
 /**
  * The noise ladder: one thumbnail per level showing the horizontal marginal
@@ -245,13 +426,7 @@ export function ladderPlot(ctx, w, h, { mix, plan, active = -1 }) {
     }
     ctx.strokeStyle = COLORS.annealed;
     ctx.lineWidth = 1.3;
-    ctx.beginPath();
-    vals.forEach((v, i) => {
-      const px = x0 + (i / N) * cw;
-      const py = bottom - (v / ymax) * (bottom - top);
-      i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
-    });
-    ctx.stroke();
+    polyline(ctx, vals.map((v, i) => [x0 + (i / N) * cw, bottom - (v / ymax) * (bottom - top)]));
     const ell = n - k; // lecture numbering: σ_L walked first, σ_1 last
     text(ctx, `ℓ=${ell}`, x0 + cw / 2, 11, "center", COLORS.ink);
     text(ctx, `σ=${fmt(p.sigma)}`, x0 + cw / 2, 24, "center", COLORS.level);
@@ -273,20 +448,12 @@ export function slicePlot(ctx, w, h, comps, barrier, lo = -16, hi = 16) {
   ctx.save();
   ctx.strokeStyle = COLORS.ink;
   ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  vals.forEach((v, i) => {
-    const x = lo + ((hi - lo) * i) / N;
-    i ? ctx.lineTo(X(x), Y(v)) : ctx.moveTo(X(x), Y(v));
-  });
-  ctx.stroke();
+  polyline(ctx, vals.map((v, i) => [X(lo + ((hi - lo) * i) / N), Y(v)]));
   ctx.strokeStyle = COLORS.muted;
-  ctx.beginPath();
-  ctx.moveTo(F.x0, F.y1);
-  ctx.lineTo(F.x1, F.y1);
-  ctx.stroke();
+  polyline(ctx, [[F.x0, F.y1], [F.x1, F.y1]]);
   for (const t of [-15, -10, -5, 0, 5, 10, 15]) text(ctx, String(t), X(t), h - 6, "center", COLORS.level);
-  text(ctx, "log p_σ(x₁, 0)", F.x0 + 4, F.y0 + 10, "left", COLORS.level);
-  text(ctx, `barrier ≈ ${barrier.toFixed(1)} nats`, F.x1 - 2, F.y0 + 10, "right", COLORS.ink);
+  text(ctx, "log p_σ(x₁, 0) along the axis through both modes", F.x0 + 4, F.y0 + 10, "left", COLORS.level);
+  text(ctx, `barrier ≈ ${barrier.toFixed(1)} nats`, F.x1 - 2, F.y0 + 10, "right", COLORS.ink, "600 12px system-ui, sans-serif");
   ctx.restore();
 }
 
@@ -306,7 +473,6 @@ export function ladderBar(ctx, w, h, { plan, level, inLevel, done, color }) {
   const gap = 3;
   const cw = (w - gap * (n - 1)) / n;
   ctx.save();
-  ctx.font = "10px system-ui, sans-serif";
   ctx.textAlign = "center";
   plan.forEach((p, k) => {
     const x0 = k * (cw + gap);
@@ -323,52 +489,5 @@ export function ladderBar(ctx, w, h, { plan, level, inLevel, done, color }) {
     const txt = cw > 58 ? `σ=${fmt(p.sigma)}` : fmt(p.sigma);
     if (cw > 26) ctx.fillText(txt, x0 + cw / 2, h / 2 + 3.5);
   });
-  ctx.restore();
-}
-
-/**
- * Horizontal coordinate of a few particles against the step number, with
- * the two means marked. A particle that crosses jumps from one band to the
- * other.
- */
-export function traceChart(ctx, w, h, { traces, colors, t0, t1, means }) {
-  const F = frame(ctx, w, h);
-  const lo = Math.min(...means) - 6;
-  const hi = Math.max(...means) + 6;
-  const X = (t) => F.x0 + ((t - t0) / Math.max(1, t1 - t0)) * (F.x1 - F.x0);
-  const Y = (v) => F.y1 - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (F.y1 - F.y0);
-  ctx.save();
-  ctx.strokeStyle = COLORS.grid;
-  for (const m of means) {
-    ctx.beginPath();
-    ctx.moveTo(F.x0, Y(m));
-    ctx.lineTo(F.x1, Y(m));
-    ctx.stroke();
-  }
-  ctx.setLineDash([3, 3]);
-  ctx.strokeStyle = COLORS.muted;
-  ctx.beginPath();
-  ctx.moveTo(F.x0, Y(0));
-  ctx.lineTo(F.x1, Y(0));
-  ctx.stroke();
-  ctx.setLineDash([]);
-  text(ctx, "μ_R", F.x0 - 4, Y(Math.max(...means)) + 4, "right", COLORS.level);
-  text(ctx, "μ_L", F.x0 - 4, Y(Math.min(...means)) + 4, "right", COLORS.level);
-  text(ctx, "0", F.x0 - 4, Y(0) + 4, "right", COLORS.level);
-  traces.forEach((tr, k) => {
-    ctx.strokeStyle = colors[k % colors.length];
-    ctx.lineWidth = 1.3;
-    ctx.beginPath();
-    let first = true;
-    for (const [t, v] of tr) {
-      if (t < t0) continue;
-      first ? ctx.moveTo(X(t), Y(v)) : ctx.lineTo(X(t), Y(v));
-      first = false;
-    }
-    ctx.stroke();
-  });
-  text(ctx, String(Math.round(t0)), F.x0, h - 6, "left", COLORS.level);
-  text(ctx, `step ${Math.round(t1)}`, F.x1, h - 6, "right", COLORS.level);
-  text(ctx, "x₁ of each particle", F.x0 + 4, F.y0 + 8, "left", COLORS.level);
   ctx.restore();
 }

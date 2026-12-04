@@ -2,7 +2,7 @@
 // that can zoom with the noise level, a cached density heatmap, a score-arrow
 // field and particles.
 
-import { logDensity, score } from "../math/gmm.js";
+import { logDensity, score, equalPosteriorX } from "../math/gmm.js";
 
 export const COLORS = {
   fixed: "#d9622b",
@@ -15,8 +15,7 @@ export const COLORS = {
   muted: "#9ca3af",
 };
 
-/** Panels are 2:1. The default window is x ∈ [−16, 16], y ∈ [−8, 8]. */
-export const ASPECT = 2;
+/** Default window: x₁ ∈ [−16, 16]; the vertical range follows the canvas shape. */
 export const BASE_HALF_WIDTH = 16;
 
 /**
@@ -45,24 +44,36 @@ export function fitCanvas(canvas) {
   return { ctx, w, h };
 }
 
+/**
+ * World window centered at the origin: x₁ ∈ [−hw, hw], and x₂ over the same
+ * scale, so circles stay circles whatever the canvas shape.
+ */
 export class View {
   constructor(halfWidth = BASE_HALF_WIDTH) {
-    this.setHalfWidth(halfWidth);
-    this.w = 1;
+    this.hw = halfWidth;
+    this.w = 2;
     this.h = 1;
   }
   setHalfWidth(hw) {
     this.hw = hw;
-    this.xmin = -hw;
-    this.xmax = hw;
-    this.ymin = -hw / ASPECT;
-    this.ymax = hw / ASPECT;
     return this;
   }
   size(w, h) {
     this.w = w;
     this.h = h;
     return this;
+  }
+  get xmin() {
+    return -this.hw;
+  }
+  get xmax() {
+    return this.hw;
+  }
+  get ymax() {
+    return (this.hw * this.h) / this.w;
+  }
+  get ymin() {
+    return -this.ymax;
   }
   get zoom() {
     return this.hw / BASE_HALF_WIDTH;
@@ -96,14 +107,14 @@ export function niceStep(range, target = 6) {
 
 const heatCache = new Map();
 const HEAT_NX = 240;
-const HEAT_NY = 120;
 
 /**
  * Offscreen image of p_σ on the view's window. Shade ∝ (p / p_max)^0.5 so the
  * lighter mode stays visible next to the heavier one.
  */
 function heatImage(comps, view) {
-  const key = JSON.stringify(comps) + "|" + view.hw.toFixed(4);
+  const HEAT_NY = Math.max(40, Math.round((HEAT_NX * view.h) / view.w));
+  const key = `${JSON.stringify(comps)}|${view.hw.toFixed(4)}|${HEAT_NY}`;
   if (heatCache.has(key)) return heatCache.get(key);
   const c = document.createElement("canvas");
   c.width = HEAT_NX;
@@ -242,9 +253,7 @@ export function drawArrow(ctx, x0, y0, x1, y1, head = 4) {
  * the weights move only this line, not the arrows on either side of it.
  */
 export function drawBoundary(ctx, view, comps) {
-  const [L, R] = comps;
-  const d = R.mx - L.mx;
-  const xs = (-L.v * Math.log(R.w / L.w)) / d + (R.mx + L.mx) / 2;
+  const xs = equalPosteriorX(comps);
   if (!view.inside(xs, 0)) return;
   ctx.save();
   ctx.strokeStyle = COLORS.burst;

@@ -15,6 +15,47 @@
 import { RNG } from "../math/rng.js";
 import { perturb, score, rightFraction } from "../math/gmm.js";
 
+/**
+ * One Langevin update of every particle at one noise level — the whole
+ * sampler is this loop; everything else only decides σ and η:
+ *
+ *   x ← x + η ∇log p_σ(x) + noiseScale · √(2η) ε,   ε ~ N(0, I)
+ *
+ * noiseScale = 1 is Langevin dynamics; 0 turns it into plain gradient ascent
+ * (the normals are still drawn, so the random stream stays aligned).
+ * Returns true if any particle blew up (|x₁| ≥ 10⁶ or NaN).
+ */
+export function langevinStep(comps, eta, xs, ys, rng, noiseScale = 1) {
+  const noise = noiseScale * Math.sqrt(2 * eta);
+  const g = [0, 0];
+  let blowUp = false;
+  for (let i = 0; i < xs.length; i++) {
+    score(comps, xs[i], ys[i], g); // g = ∇ log p_σ at particle i
+    xs[i] += eta * g[0] + noise * rng.normal();
+    ys[i] += eta * g[1] + noise * rng.normal();
+    if (!(Math.abs(xs[i]) < 1e6)) blowUp = true; // also catches NaN
+  }
+  return blowUp;
+}
+
+/**
+ * Step size used by the single-level and scheduler demos (§2, §3):
+ * η = c (s² + σ²), a fixed fraction of the variance of a perturbed component,
+ * so η / 2v = c / 2 = 0.05 — stable, and the stationary variance is inflated
+ * by only 1 / (1 − 0.05) − 1 ≈ 5%.
+ */
+export function safeStep(mix, sigma, c = 0.1) {
+  const s2min = Math.min(...mix.map((m) => m.s2));
+  return c * (s2min + sigma * sigma);
+}
+
+/** Fraction of particles with x₁ > 0. */
+export function fractionRight(xs) {
+  let c = 0;
+  for (let i = 0; i < xs.length; i++) if (xs[i] > 0) c++;
+  return c / xs.length;
+}
+
 /** Noise ladder σ_L, …, σ_1 in the order it is walked (largest first). */
 export function noiseLadder(sigmaMax, sigmaMin, L, kind = "geometric") {
   if (L === 1) return [sigmaMin];
@@ -104,17 +145,7 @@ export class LangevinRun {
   step() {
     if (this.done) return false;
     const { eta } = this.plan[this.level];
-    const noise = Math.sqrt(2 * eta);
-    const g = [0, 0];
-    const { xs, ys, comps, rng } = this;
-    let blowUp = false;
-    for (let i = 0; i < this.n; i++) {
-      score(comps, xs[i], ys[i], g);
-      xs[i] += eta * g[0] + noise * rng.normal();
-      ys[i] += eta * g[1] + noise * rng.normal();
-      if (!(Math.abs(xs[i]) < 1e6)) blowUp = true; // also catches NaN
-    }
-    if (blowUp) this.diverged = true;
+    if (langevinStep(this.comps, eta, this.xs, this.ys, this.rng)) this.diverged = true;
     this.t++;
     this.inLevel++;
     if (this.inLevel >= this.plan[this.level].steps && this.level < this.plan.length - 1) {
@@ -132,9 +163,7 @@ export class LangevinRun {
   }
 
   fractionRight() {
-    let c = 0;
-    for (let i = 0; i < this.n; i++) if (this.xs[i] > 0) c++;
-    return c / this.n;
+    return fractionRight(this.xs);
   }
 
   /** Right fraction of the level the run is currently at (exact). */

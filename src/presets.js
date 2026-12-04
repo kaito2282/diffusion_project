@@ -12,27 +12,32 @@ export const PRESETS = [
   {
     label: "Default",
     patch: {},
-    note: "Weights 0.2 / 0.8, symmetric uniform start. Fixed-level Langevin keeps roughly the split it started with (≈ 0.5); the annealed sampler ends near the exact 0.8.",
+    note: "Weights 0.2 / 0.8, uniform start. The fixed level keeps the split it started with (≈ 0.5); the annealed sampler ends near the exact 0.8.",
   },
   {
     label: "All start on the left",
     patch: { init: "left" },
-    note: "Every particle starts in the light (0.2) mode. Fixed-level Langevin never leaves it (fraction ≈ 0). Annealed: at the large-σ levels the barrier is gone and the particles redistribute.",
+    note: "Every particle starts in the light (0.2) mode. The fixed level never leaves it (≈ 0). Annealed: at the top levels the door is open and the particles redistribute.",
   },
   {
     label: "10× budget",
     patch: { K: 1000 },
-    note: "Ten times more steps for both samplers. The fixed-level fraction barely moves: the expected crossing time grows like e^barrier (≈ e^10 here), not like the number of steps.",
+    note: "Ten times more steps for both. The fixed level barely moves: the time to cross grows like e^barrier (≈ e^10 here), not like the number of steps.",
   },
   {
     label: "σ_L too small",
     patch: { init: "left", sigmaMax: 1.5 },
-    note: "The ladder starts at σ_L = 1.5, where a barrier remains (check it in §1). Annealing helps only partly: it inherits some of the fixed-level failure.",
+    note: "The ladder starts at σ_L = 1.5, where the barrier is already ≈ 4 nats: the door is half closed (see the §3 chart). Annealing fixes the split only partly.",
   },
   {
     label: "Too few levels",
     patch: { L: 2, K: 500 },
-    note: "Only σ_L = 10 and σ_1 = 0.5. The top level equilibrates to the split of p_σL (≈ 0.61, the blue band in the chart), and the jump straight to σ_1 freezes that split instead of reaching the 0.8 of p_σ1.",
+    note: "Only σ_L = 10 and σ_1 = 0.5 — a quench. The top level settles to the split of p_σL (≈ 0.61, the blue band), and the jump to σ_1 freezes it, like the Quench button in §3.",
+  },
+  {
+    label: "Rushed",
+    patch: { K: 5 },
+    note: "Only 5 steps per level, 50 in total: like dragging the §3 slider faster than the particles can follow. Annealed lags behind the blue band and ends near 0.73 — still far better than the fixed level with the same 50 steps.",
   },
   {
     label: "δ too large",
@@ -42,7 +47,7 @@ export const PRESETS = [
   {
     label: "Close modes",
     patch: { sep: 4 },
-    note: "With d = 4 the barrier is under 2 nats: plain Langevin crosses often, and both samplers agree with the exact value.",
+    note: "With d = 4 the barrier is under 2 nats: the door never closes, plain Langevin crosses often, and both samplers agree with the exact value.",
   },
 ];
 
