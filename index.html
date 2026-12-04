@@ -28,9 +28,10 @@
   <p class="lede">
     Suppose we know the score $\nabla_x \log p(x)$ <em>exactly</em>, everywhere. Langevin dynamics needs nothing
     else to sample $p$ — given infinitely many steps. With a finite budget and well-separated modes, it fails in a
-    specific way: it finds every mode but gets their <strong>weights</strong> wrong. This page builds up, step by step,
-    why that happens and why annealing over noise levels (Song &amp; Ermon, 2019) fixes it — then puts both samplers
-    to a fair test.
+    specific way: it finds every mode but gets their <strong>weights</strong> wrong. This is the toy problem Song &amp;
+    Ermon (2019, §3.2.2 and Fig. 3) used to motivate annealing — two Gaussians with weights 1/5 and 4/5, sampled with
+    the exact score. This page builds up, step by step, why Langevin fails on it and why annealing over noise levels
+    fixes it — then puts both samplers to a fair test.
   </p>
   <div class="roadmap">
     <a href="#score"><b>1 · Score</b>It points to the <em>nearest</em> mode; the weights barely enter it.</a>
@@ -65,8 +66,8 @@
       <p>
         Each term points to one mode. $r_k(\tilde x)$ = probability that $\tilde x$ came from mode $k$.
         Inside a mode $r_k\approx 1$: the score is just "go to the nearest center", and
-        <strong>the weight $\pi_k$ drops out</strong>. The weights only move the line $r_R=\tfrac12$ where the
-        arrows switch direction.
+        <strong>the weight $\pi_k$ drops out</strong> ("the score … does not depend on $\pi$", Song &amp; Ermon 2019).
+        The weights only move the line $r_R=\tfrac12$ where the arrows switch direction.
       </p>
     </div>
   </div>
@@ -114,7 +115,8 @@
         Without the shake it is gradient ascent and parks every particle on the nearest peak. With both terms as written
         it is the Euler–Maruyama discretization of $dx = \nabla\log p_\sigma\,dt + \sqrt2\,dw$, whose stationary law is
         $p_\sigma$: run long enough at one $\sigma$, the particles are distributed as $p_\sigma$ —
-        <strong>not as $p_{\text{data}}$</strong>.
+        <strong>not as $p_{\text{data}}$</strong>. And "long enough" is the catch: the convergence guarantee "names the
+        equilibrium, not the time to reach it" (lecture 2, slide 14).
       </p>
     </div>
     <div>
@@ -306,7 +308,9 @@
       <p>
         Each way of rushing the slider is a way a schedule fails, and §4 has a scenario for each:
         start too low (<em>σ_L too small</em>), jump (<em>Too few levels</em>), too few steps per level (<em>Rushed</em>),
-        steps too long (<em>δ too large</em>).
+        steps too long (<em>δ too large</em>). As lecture 2 puts it (slide 45), the schedule is "chosen, not derived":
+        nothing guarantees the chain has reached $p_{\sigma_\ell}$ before the next level starts. On the chart, that is
+        the blue path falling below the black curve.
       </p>
     </div>
   </div>

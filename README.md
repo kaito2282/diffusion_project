@@ -8,6 +8,11 @@ The guiding question: if we know the score $\nabla_x \log p(x)$ *exactly*, why c
 sample a multimodal distribution in a finite number of steps — and why does annealing over noise levels
 (NCSN, Song & Ermon 2019) fix it?
 
+The starting point is the toy experiment Song & Ermon use to motivate annealing (§3.2.2 and Fig. 3 of their
+paper): samples from $\tfrac15\mathcal N((-5,-5),I)+\tfrac45\mathcal N((5,5),I)$ drawn with the exact score, where
+plain Langevin gets the relative weights of the two modes wrong and annealed Langevin recovers them. Their figure
+shows *that* it happens; this page makes it interactive, measures it, and takes the *why* apart.
+
 The page tells this as one story, one step per section:
 
 1. **Score** — the score points to the *nearest* mode; the mode weights barely enter it.
@@ -28,8 +33,9 @@ Everything runs in the browser from closed-form expressions; no network is train
 
 **Target.** A 2-D mixture of two isotropic Gaussians on the horizontal axis,
 $p_{\text{data}} = (1-\pi)\,\mathcal N(\mu_L, s^2 I) + \pi\,\mathcal N(\mu_R, s^2 I)$,
-$\mu_{L,R} = (\mp d/2, 0)$. Default: $d=10$, $s=1$, $\pi=0.8$. A correct sampler puts 80% of its samples on the
-right; that fraction is the grade used throughout.
+$\mu_{L,R} = (\mp d/2, 0)$. Default: $d=10$, $s=1$, $\pi=0.8$ — the weights of the NCSN toy example, with the
+modes placed on one axis (10 apart instead of $10\sqrt2$) so that everything that matters happens along $x_1$.
+A correct sampler puts 80% of its samples on the right; that fraction is the grade used throughout.
 
 **Perturbed densities.** Adding $\sigma\epsilon$ convolves each component with $\mathcal N(0,\sigma^2 I)$:
 $p_\sigma = \sum_k \pi_k\,\mathcal N(\mu_k, (s^2+\sigma^2) I)$.
@@ -65,7 +71,11 @@ $e^{-\text{barrier}}$ while the time needed to fix it grows like $e^{+\text{barr
 arrive at the right split; jumping to a small $\sigma$ (a *quench*) freezes the split of the level they left.
 
 **Annealed Langevin dynamics** (lecture 2, slides 42–44): for $\ell = L,\dots,1$ run $K$ Langevin steps on
-$p_{\sigma_\ell}$ with $\eta_\ell = \delta\,\sigma_\ell^2/\sigma_1^2$, handing the particles to the next level. The
+$p_{\sigma_\ell}$ with $\eta_\ell = \delta\,\sigma_\ell^2/\sigma_1^2$, handing the particles to the next level.
+(Notation follows the lecture: $\sigma_L$ is the largest level. Algorithm 1 of Song & Ermon numbers the levels the
+other way, $\sigma_1$ largest, and writes the step as $\tfrac{\alpha_i}{2}s_\theta + \sqrt{\alpha_i}\,z$, i.e.
+$\alpha_i = 2\eta$; the rule $\alpha_i \propto \sigma_i^2$ keeps the drift-to-noise ratio independent of $\sigma$,
+since $\|s(x,\sigma)\| \propto 1/\sigma$.) The
 ladder turns "lower $\sigma$ slowly" into a schedule; its failure modes (start too low, too few levels, too few
 steps per level, too large a step) each have a scenario on the page.
 
