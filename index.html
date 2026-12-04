@@ -10,48 +10,65 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+<nav class="topnav">
+  <div class="inner">
+    <span class="brand">Langevin vs. Annealed Langevin</span>
+    <a href="#score">1 Score</a>
+    <a href="#langevin">2 Langevin</a>
+    <a href="#annealed">3 Annealing</a>
+    <a href="#compare">4 Compare</a>
+    <a href="#seeds">5 Seeds</a>
+    <a href="#takeaways">6 Takeaways</a>
+  </div>
+</nav>
+
 <header>
   <p class="kicker">Mathematical Principles of Diffusion Models · Fall 2026 · Interactive project</p>
-  <h1>Sampling in Score-Based Models: Langevin vs. Annealed Langevin</h1>
+  <h1>Sampling in Score-Based Models:<br />Langevin vs. Annealed Langevin</h1>
   <p class="lede">
-    Suppose we know the score $\nabla_x \log p(x)$ <em>exactly</em>, everywhere. Langevin dynamics
-    needs nothing else to sample $p$ — in the limit of infinitely many steps. With a finite budget,
-    on a distribution with well-separated modes, it fails in a specific way: it finds every mode
-    but gets their <strong>weights</strong> wrong. This page shows why, and how annealing over noise
-    levels (Song &amp; Ermon, 2019) fixes it.
+    Suppose we know the score $\nabla_x \log p(x)$ <em>exactly</em>, everywhere. Langevin dynamics needs nothing
+    else to sample $p$ — given infinitely many steps. With a finite budget and well-separated modes, it fails in a
+    specific way: it finds every mode but gets their <strong>weights</strong> wrong. This page shows why, and how
+    annealing over noise levels (Song &amp; Ermon, 2019) fixes it.
   </p>
-  <nav>
-    <a href="#score">1 · Score</a>
-    <a href="#langevin">2 · Langevin</a>
-    <a href="#annealed">3 · Annealing</a>
-    <a href="#compare">4 · Compare</a>
-    <a href="#seeds">5 · Repeat seeds</a>
-    <a href="#takeaways">6 · Takeaways</a>
-  </nav>
+  <div class="roadmap">
+    <div><b>1</b> The score points to the <em>nearest</em> mode; the weights barely enter it.</div>
+    <div><b>2</b> So Langevin at a small noise level stays in the mode it starts in.</div>
+    <div><b>3</b> Large noise removes the barrier; annealing walks the noise down.</div>
+    <div><b>4–5</b> Same budget, side by side, repeated over seeds.</div>
+  </div>
 </header>
 
 <main>
 <!-- ===================================================================== -->
 <section id="score">
-  <h2>1 · The score of a noisy Gaussian mixture</h2>
-  <p>
-    The target is a two-component mixture on the horizontal axis, with means
-    $\mu_{L} = (-d/2, 0)$ and $\mu_{R} = (d/2, 0)$, common spread $s$ and weights $1-\pi$ and $\pi$:
-  </p>
-  $$p_{\text{data}}(x) = (1-\pi)\,\mathcal N(x;\mu_L, s^2 I) + \pi\,\mathcal N(x;\mu_R, s^2 I).$$
-  <p>
-    Perturbing with Gaussian noise $\tilde x = x + \sigma\epsilon$ convolves each component with
-    $\mathcal N(0,\sigma^2 I)$, so the perturbed density $p_\sigma$ is again a mixture, with variances
-    $v_k = s^2+\sigma^2$. Its score is available in closed form — no network is trained here; this exact
-    expression plays the role of $s_{\phi^\times}(\tilde x,\sigma)$:
-  </p>
-  $$\nabla_{\tilde x}\log p_\sigma(\tilde x) = \sum_k r_k(\tilde x)\,\frac{\mu_k-\tilde x}{s^2+\sigma^2},
-    \qquad r_k(\tilde x) = \frac{\pi_k\,\mathcal N(\tilde x;\mu_k,(s^2+\sigma^2)I)}{p_\sigma(\tilde x)}.$$
-  <p>
-    $r_k$ is the posterior probability that $\tilde x$ came from component $k$. Deep inside one mode
-    $r_k\approx 1$, and the score is just $(\mu_k-\tilde x)/v_k$ — <strong>the weight $\pi_k$ has
-    dropped out</strong>. The weights enter only through where $r_k$ switches, a thin band between the modes.
-  </p>
+  <h2><span class="num">1</span> The score of a noisy Gaussian mixture</h2>
+  <div class="cols">
+    <div>
+      <p>
+        The target $p_{\text{data}}$ has two Gaussian modes on the horizontal axis, at
+        $\mu_L = (-d/2, 0)$ and $\mu_R = (d/2, 0)$, with spread $s$ and weights $1-\pi$ (left) and $\pi$ (right):
+      </p>
+      $$p_{\text{data}}(x) = (1-\pi)\,\mathcal N(x;\mu_L, s^2 I) + \pi\,\mathcal N(x;\mu_R, s^2 I).$$
+      <p>
+        Default: $d=10$, $s=1$, $\pi=0.8$. A correct sampler puts <strong>80% of its samples on the right</strong>;
+        that fraction is how every sampler on this page is graded.
+      </p>
+    </div>
+    <div>
+      <p>
+        Adding noise, $\tilde x = x + \sigma\epsilon$, blurs each mode into $\mathcal N(\mu_k,(s^2+\sigma^2)I)$.
+        The score of the blurred density $p_\sigma$ is exact — it stands in for a trained network $s_\phi(\tilde x,\sigma)$:
+      </p>
+      $$\nabla\log p_\sigma(\tilde x) = \sum_k r_k(\tilde x)\,\frac{\mu_k-\tilde x}{s^2+\sigma^2}$$
+      <p>
+        Each term points to one mode. $r_k(\tilde x)$ = probability that $\tilde x$ came from mode $k$.
+        Inside a mode $r_k\approx 1$: the score is just "go to the nearest center", and
+        <strong>the weight $\pi_k$ drops out</strong>. The weights only move the line $r_R=\tfrac12$ where the
+        arrows switch direction.
+      </p>
+    </div>
+  </div>
 
   <div class="panel">
     <div class="controls">
@@ -68,184 +85,253 @@
         <legend>Noise level</legend>
         <label>$\sigma$ <span data-show="sigmaExplore" data-fmt="2"></span>
           <input type="range" min="-1" max="1.3" step="0.01" data-scale="log" data-bind="sigmaExplore" /></label>
-        <p class="hint">Click anywhere on the plot to drop 200 particles there and run Langevin at this $\sigma$.</p>
-        <button id="burst-clear" class="secondary">Clear particles</button>
+        <label class="check"><input type="checkbox" data-bind="showArrows" /> show score arrows</label>
+      </fieldset>
+      <fieldset>
+        <legend>Drop particles</legend>
+        <p class="hint">Click on the plot: 200 particles start there and run Langevin at this $\sigma$.</p>
+        <button id="burst-clear" class="secondary small">Clear particles</button>
         <p class="readout" id="burst-readout"></p>
       </fieldset>
     </div>
     <div class="figure">
       <canvas id="explorer" class="plane"></canvas>
-      <p class="readout" id="explorer-readout">Hover over the plot to read the score.</p>
       <canvas id="slice" class="strip"></canvas>
     </div>
   </div>
   <div class="note">
-    <strong>Try:</strong> (a) move the weight $\pi$ from 0.2 to 0.8 — the arrows inside each mode barely move.
-    (b) Raise $\sigma$ — the valley between the modes fills in and the barrier shrinks.
-    (c) At $\sigma=0.5$ drop particles on the left mode; raise $\sigma$ to 5 and drop them again.
+    <strong>Try:</strong>
+    (a) Move $\pi$ from 0.2 to 0.8: only the dashed line $r_R=\tfrac12$ shifts; the arrows inside each mode stay put.
+    (b) Raise $\sigma$: the valley fills in and the barrier in the lower plot shrinks.
+    (c) At $\sigma=0.5$, click on the left mode; then raise $\sigma$ to 5 and click again.
   </div>
 </section>
 
 <!-- ===================================================================== -->
 <section id="langevin">
-  <h2>2 · Langevin dynamics at one noise level</h2>
-  <p>Langevin dynamics follows the score and adds scaled Gaussian noise:</p>
-  $$x_{n+1} = x_n + \eta\, s(x_n) + \sqrt{2\eta}\,\epsilon_n, \qquad \epsilon_n\sim\mathcal N(0,I).$$
-  <p>
-    It is the Euler–Maruyama discretization of $dx = \nabla\log p(x)\,dt + \sqrt2\,dw$, whose stationary
-    law is $p$. Two things stand between this fact and a usable sampler:
-  </p>
-  <ul>
-    <li><strong>Mixing time.</strong> To fix the mode weights, particles must cross between the modes
-      in proportion to $\pi_k$. Crossing means climbing the barrier in $\log p$, and the expected waiting
-      time grows roughly like $e^{\text{barrier}}$. With $d=10$, $s=1$, $\sigma=0.5$ the barrier is about
-      10 nats: crossings are so rare that a finite run simply <em>keeps the split it started with</em>.</li>
-    <li><strong>Discretization.</strong> For finite $\eta$ the chain is biased. On a Gaussian of
-      variance $v$, the update is stable only if $\eta&lt;2v$, and its stationary variance is
-      $v/(1-\eta/2v)$ instead of $v$ (checked in <code>tests/math.test.js</code>).</li>
-  </ul>
-  <p>
-    The left panel of §4 runs exactly this sampler at the smallest level $\sigma_1$.
-  </p>
+  <h2><span class="num">2</span> Langevin dynamics at one noise level</h2>
+  <div class="cols">
+    <div>
+      <p>Langevin dynamics moves along the score and adds scaled Gaussian noise:</p>
+      $$x_{n+1} = x_n + \underbrace{\eta\, s(x_n)}_{\text{climb}} + \underbrace{\sqrt{2\eta}\,\epsilon_n}_{\text{shake}}, \qquad \epsilon_n\sim\mathcal N(0,I).$$
+      <p>
+        Without the shake it is gradient ascent and stops at the nearest peak (turn the noise off below).
+        With both terms balanced as written, the distribution of $x_n$ converges to $p$ as $n\to\infty$
+        (it discretizes $dx = \nabla\log p\,dt + \sqrt2\,dw$, whose stationary law is $p$).
+      </p>
+    </div>
+    <div>
+      <p>
+        <strong>The catch is "$n\to\infty$".</strong> The weights are set only by particles <em>crossing</em>
+        between modes, which means climbing the barrier in $\log p_\sigma$ by chance. The waiting time grows
+        roughly like $e^{\text{barrier}}$: at $\sigma=0.5$ the barrier is ≈ 10 nats, so crossings essentially never
+        happen and each particle reports the mode it started near.
+      </p>
+      <p>
+        <strong>Step size.</strong> On a Gaussian of variance $v$ the update is stable only for $\eta&lt;2v$, and its
+        stationary variance is $v/(1-\eta/2v)$ rather than $v$ (checked in <code>tests/math.test.js</code>).
+      </p>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="controls">
+      <fieldset>
+        <legend>8 particles, one noise level</legend>
+        <label>$\sigma$ <span data-show="sigmaTraj" data-fmt="2"></span>
+          <input type="range" min="-0.7" max="1" step="0.01" data-scale="log" data-bind="sigmaTraj" /></label>
+        <label>start
+          <select data-bind="trajInit">
+            <option value="left">all in the left mode</option>
+            <option value="right">all in the right mode</option>
+            <option value="middle">all at the midpoint</option>
+          </select></label>
+        <label class="check"><input type="checkbox" data-bind="trajNoise" /> noise term $\sqrt{2\eta}\,\epsilon_n$</label>
+        <p class="hint">Step size $\eta = 0.1\,(s^2+\sigma^2)$. Target $d, s, \pi$ as set in §1.</p>
+        <div class="buttons">
+          <button id="traj-play">▶ Play</button>
+          <button id="traj-reset" class="secondary">Reset</button>
+        </div>
+      </fieldset>
+      <div class="stat-grid">
+        <div><span class="stat" id="traj-steps">0</span><span>steps</span></div>
+        <div><span class="stat" id="traj-cross">0</span><span>crossings</span></div>
+        <div><span class="stat" id="traj-barrier">–</span><span>barrier (nats)</span></div>
+        <div><span class="stat" id="traj-right">–</span><span>time on right</span></div>
+      </div>
+    </div>
+    <div class="figure">
+      <canvas id="traj-plane" class="plane"></canvas>
+      <canvas id="traj-trace" class="trace"></canvas>
+    </div>
+  </div>
+  <div class="note">
+    <strong>Try:</strong> at $\sigma=0.5$ the traces stay in their band — crossings are rare events. Raise $\sigma$ to about
+    1.5–2: crossings appear and the time spent on the right approaches $\pi$. Turn the noise off: every particle
+    stops dead at the center of its mode.
+  </div>
 </section>
 
 <!-- ===================================================================== -->
 <section id="annealed">
-  <h2>3 · Annealed Langevin dynamics</h2>
-  <p>
-    One noise level cannot be chosen well: small $\sigma$ keeps $p_\sigma\approx p_{\text{data}}$ but does not
-    mix; large $\sigma$ mixes but erases detail. NCSN uses a ladder $0&lt;\sigma_1&lt;\dots&lt;\sigma_L$ and walks
-    it from the top, handing each level's final particles to the next:
-  </p>
-  <div class="algo">
-    <div>$\tilde x \sim p_{\text{init}}$</div>
-    <div><strong>for</strong> $\ell = L,\dots,1$:</div>
-    <div class="in1">$\eta_\ell = \delta\,\sigma_\ell^2/\sigma_1^2$</div>
-    <div class="in1"><strong>repeat</strong> $K$ times: $\ \tilde x \leftarrow \tilde x + \eta_\ell\, \nabla\log p_{\sigma_\ell}(\tilde x) + \sqrt{2\eta_\ell}\,\epsilon$</div>
-    <div><strong>return</strong> $\tilde x$</div>
+  <h2><span class="num">3</span> Annealed Langevin dynamics</h2>
+  <div class="cols">
+    <div>
+      <p>
+        One noise level cannot be chosen well: small $\sigma$ keeps $p_\sigma\approx p_{\text{data}}$ but does not mix;
+        large $\sigma$ mixes but blurs the target. NCSN uses a ladder $0&lt;\sigma_1&lt;\dots&lt;\sigma_L$ and walks it from
+        the top, handing each level's particles to the next:
+      </p>
+      <div class="algo">
+        <div>$\tilde x \sim p_{\text{init}}$</div>
+        <div><strong>for</strong> $\ell = L,\dots,1$:</div>
+        <div class="in1">$\eta_\ell = \delta\,\sigma_\ell^2/\sigma_1^2$ &nbsp;<span class="dim">(big steps where $p_\sigma$ is smooth)</span></div>
+        <div class="in1"><strong>repeat</strong> $K$ times: $\tilde x \leftarrow \tilde x + \eta_\ell\, \nabla\log p_{\sigma_\ell}(\tilde x) + \sqrt{2\eta_\ell}\,\epsilon$</div>
+        <div><strong>return</strong> $\tilde x$</div>
+      </div>
+    </div>
+    <div>
+      <p>
+        <strong>Why it works.</strong> At $\sigma_L$ the two modes merge into one broad bump, particles cross freely,
+        and the split settles to that level's value. Going one level down changes the target split only a little
+        (e.g. 0.61 → 0.65 → … → 0.80), and since consecutive $p_{\sigma_\ell}$ still overlap, a few crossings are
+        enough to follow it. Each level only <em>refines</em> what the level above produced.
+      </p>
+      <p>
+        <strong>Below:</strong> the marginal of $p_{\sigma_\ell}$ along $x_1$ for each level of the §4 ladder — one bump
+        splitting into two. The highlighted level is where the annealed sampler in §4 is right now.
+      </p>
+    </div>
   </div>
-  <p>
-    At the top, $p_{\sigma_L}$ is nearly one broad bump and particles cross freely, settling into a split
-    close to the weights. Each lower level only <em>refines</em>: it starts from where the level above
-    finished, and as long as consecutive $p_{\sigma_\ell}$ overlap, the split is carried down the ladder.
-    The ladder below is the one used in §4; the highlighted level is where the annealed sampler is right now.
-  </p>
-  <div class="figure wide">
-    <canvas id="ladder" class="ladder"></canvas>
-  </div>
+  <canvas id="ladder" class="ladder"></canvas>
 </section>
 
 <!-- ===================================================================== -->
 <section id="compare">
-  <h2>4 · Side by side, same budget</h2>
-  <p>
-    A fair comparison: both samplers start from <strong>identical points</strong>, use the
-    <strong>same noise sequence</strong> $\epsilon_0,\epsilon_1,\dots$ (same seed), end at the
-    <strong>same level</strong> $\sigma_1$ with the same step $\eta=\delta$ there, and spend the
-    <strong>same number of score evaluations</strong> $L\cdot K$ per particle. The only difference is
-    the noise schedule. The reference is $p_{\sigma_1}$ — the distribution both samplers target — not
-    $p_{\text{data}}$; its right-side fraction is exact:
-    $\;P_{p_{\sigma_1}}(x_1&gt;0) = \sum_k \pi_k\,\Phi\!\big(\mu_{k,1}/\sqrt{s^2+\sigma_1^2}\big)$.
-  </p>
+  <h2><span class="num">4</span> Side by side, same budget</h2>
+  <div class="fair">
+    <div><b>Same start</b>identical initial points</div>
+    <div><b>Same noise</b>identical $\epsilon_0,\epsilon_1,\dots$ (same seed)</div>
+    <div><b>Same end</b>both finish at $\sigma_1$ with $\eta=\delta$</div>
+    <div><b>Same budget</b>$L\cdot K$ score evaluations each</div>
+    <div><b>Graded against $p_{\sigma_1}$</b>$\sum_k \pi_k\Phi\big(\mu_{k,1}/\sqrt{s^2+\sigma_1^2}\big)$</div>
+  </div>
 
-  <div class="presets" id="presets"></div>
-  <p class="note" id="preset-note">Pick a scenario, or set the parameters yourself.</p>
+  <details id="settings">
+    <summary>All parameters <span class="dim" id="settings-summary"></span></summary>
+    <div class="controls row">
+      <fieldset>
+        <legend>Target</legend>
+        <label>$d$ <span data-show="sep" data-fmt="1"></span>
+          <input type="range" min="2" max="16" step="0.5" data-bind="sep" /></label>
+        <label>$s$ <span data-show="std" data-fmt="2"></span>
+          <input type="range" min="0.3" max="2" step="0.05" data-bind="std" /></label>
+        <label>$\pi$ <span data-show="wRight" data-fmt="2"></span>
+          <input type="range" min="0.05" max="0.95" step="0.05" data-bind="wRight" /></label>
+      </fieldset>
+      <fieldset>
+        <legend>Noise schedule</legend>
+        <label>$\sigma_L$ (largest) <span data-show="sigmaMax" data-fmt="2"></span>
+          <input type="range" min="-0.3" max="1.5" step="0.01" data-scale="log" data-bind="sigmaMax" /></label>
+        <label>$\sigma_1$ (smallest) <span data-show="sigmaMin" data-fmt="2"></span>
+          <input type="range" min="-1" max="0.5" step="0.01" data-scale="log" data-bind="sigmaMin" /></label>
+        <label>levels $L$ <span data-show="L"></span>
+          <input type="range" min="1" max="20" step="1" data-bind="L" /></label>
+        <label>spacing
+          <select data-bind="ladder"><option value="geometric">geometric</option><option value="linear">linear</option></select></label>
+      </fieldset>
+      <fieldset>
+        <legend>Steps</legend>
+        <label>steps per level $K$ <span data-show="K"></span>
+          <input type="range" min="10" max="1000" step="10" data-bind="K" /></label>
+        <label>$\delta$ (step at $\sigma_1$) <span data-show="delta" data-fmt="3"></span>
+          <input type="range" min="-3" max="0.3" step="0.01" data-scale="log" data-bind="delta" /></label>
+        <p class="hint">Fixed level gets the same total, $L\cdot K$ steps, all at $\sigma_1$.</p>
+      </fieldset>
+      <fieldset>
+        <legend>Particles</legend>
+        <label>initial distribution
+          <select data-bind="init">
+            <option value="uniform">uniform on [−8, 8]²</option>
+            <option value="gaussian">N(0, 3² I), centered</option>
+            <option value="left">all near the left mode</option>
+            <option value="right">all near the right mode</option>
+          </select></label>
+        <label>particles $N$ <span data-show="n"></span>
+          <input type="range" min="100" max="3000" step="100" data-bind="n" /></label>
+        <label>seed <input type="number" min="1" step="1" data-bind="seed" class="num" /></label>
+      </fieldset>
+    </div>
+  </details>
 
-  <div class="controls row">
-    <fieldset>
-      <legend>Target</legend>
-      <label>$d$ <span data-show="sep" data-fmt="1"></span>
-        <input type="range" min="2" max="16" step="0.5" data-bind="sep" /></label>
-      <label>$s$ <span data-show="std" data-fmt="2"></span>
-        <input type="range" min="0.3" max="2" step="0.05" data-bind="std" /></label>
-      <label>$\pi$ <span data-show="wRight" data-fmt="2"></span>
-        <input type="range" min="0.05" max="0.95" step="0.05" data-bind="wRight" /></label>
-    </fieldset>
-    <fieldset>
-      <legend>Noise schedule</legend>
-      <label>$\sigma_L$ (largest) <span data-show="sigmaMax" data-fmt="2"></span>
-        <input type="range" min="-0.3" max="1.5" step="0.01" data-scale="log" data-bind="sigmaMax" /></label>
-      <label>$\sigma_1$ (smallest) <span data-show="sigmaMin" data-fmt="2"></span>
-        <input type="range" min="-1" max="0.5" step="0.01" data-scale="log" data-bind="sigmaMin" /></label>
-      <label>levels $L$ <span data-show="L"></span>
-        <input type="range" min="1" max="20" step="1" data-bind="L" /></label>
-      <label>spacing
-        <select data-bind="ladder"><option value="geometric">geometric</option><option value="linear">linear</option></select></label>
-    </fieldset>
-    <fieldset>
-      <legend>Steps</legend>
-      <label>steps per level $K$ <span data-show="K"></span>
-        <input type="range" min="10" max="1000" step="10" data-bind="K" /></label>
-      <label>$\delta$ (step at $\sigma_1$) <span data-show="delta" data-fmt="3"></span>
-        <input type="range" min="-3" max="0.3" step="0.01" data-scale="log" data-bind="delta" /></label>
-      <p class="readout" id="budget"></p>
+  <div class="stage">
+    <aside class="scenarios">
+      <div class="aside-title">Scenarios</div>
+      <div class="presets" id="presets"></div>
+      <p class="note" id="preset-note"></p>
+    </aside>
+    <div class="stage-main">
+      <div class="transport">
+        <button id="play">▶ Play</button>
+        <button id="stepbtn" class="secondary">Step</button>
+        <button id="finish" class="secondary">Run to end</button>
+        <button id="reset" class="secondary">Reset</button>
+        <label class="inline">speed <span data-show="speed"></span>
+          <input type="range" min="1" max="50" step="1" data-bind="speed" /></label>
+        <span class="spacer"></span>
+        <span class="readout" id="budget"></span>
+      </div>
       <p class="warn" id="stability"></p>
-    </fieldset>
-    <fieldset>
-      <legend>Particles</legend>
-      <label>initial distribution
-        <select data-bind="init">
-          <option value="uniform">uniform on [−8, 8]²</option>
-          <option value="gaussian">N(0, 3² I), centered</option>
-          <option value="left">all near the left mode</option>
-          <option value="right">all near the right mode</option>
-        </select></label>
-      <label>particles $N$ <span data-show="n"></span>
-        <input type="range" min="100" max="3000" step="100" data-bind="n" /></label>
-      <label>seed <input type="number" min="1" step="1" data-bind="seed" class="num" /></label>
-    </fieldset>
-  </div>
+      <div class="duo">
+        <div class="side">
+          <div class="side-head">
+            <h3 class="fixed">Fixed level <span class="dim">Langevin at $\sigma_1$ only</span></h3>
+            <div class="badge fixed"><span class="big" id="big-fixed">–</span><span class="small">right side<br /><span class="goal">goal <b class="goal-val">–</b></span></span></div>
+          </div>
+          <canvas id="bar-fixed" class="bar"></canvas>
+          <p class="status" id="status-fixed"></p>
+          <canvas id="plane-fixed" class="plane"></canvas>
+          <canvas id="hist-fixed" class="hist"></canvas>
+        </div>
+        <div class="side">
+          <div class="side-head">
+            <h3 class="annealed">Annealed <span class="dim">$\sigma_L \to \dots \to \sigma_1$</span></h3>
+            <div class="badge annealed"><span class="big" id="big-annealed">–</span><span class="small">right side<br /><span class="goal">goal <b class="goal-val">–</b></span></span></div>
+          </div>
+          <canvas id="bar-annealed" class="bar"></canvas>
+          <p class="status" id="status-annealed"></p>
+          <canvas id="plane-annealed" class="plane"></canvas>
+          <canvas id="hist-annealed" class="hist"></canvas>
+        </div>
+      </div>
 
-  <div class="transport">
-    <button id="play">▶ Play</button>
-    <button id="stepbtn" class="secondary">Step</button>
-    <button id="finish" class="secondary">Run to end</button>
-    <button id="reset" class="secondary">Reset</button>
-    <label class="inline">speed <span data-show="speed"></span> steps/frame
-      <input type="range" min="1" max="50" step="1" data-bind="speed" /></label>
-  </div>
 
-  <div class="duo">
-    <div class="side">
-      <h3 class="fixed">Fixed level: Langevin at $\sigma_1$</h3>
-      <p class="status" id="status-fixed"></p>
-      <canvas id="plane-fixed" class="plane"></canvas>
-      <canvas id="hist-fixed" class="strip"></canvas>
-    </div>
-    <div class="side">
-      <h3 class="annealed">Annealed: $\sigma_L \to \sigma_1$</h3>
-      <p class="status" id="status-annealed"></p>
-      <canvas id="plane-annealed" class="plane"></canvas>
-      <canvas id="hist-annealed" class="strip"></canvas>
+      <div class="chart-head">
+        <h3>Fraction of particles on the right side</h3>
+        <p class="legend">
+          <span class="swatch fixed"></span> fixed
+          <span class="swatch annealed"></span> annealed
+          <span class="swatch band"></span> exact, annealed's current level
+          <span class="swatch dashed dark"></span> goal ($p_{\sigma_1}$)
+        </p>
+      </div>
+      <canvas id="frac" class="chart"></canvas>
     </div>
   </div>
-  <p class="legend">
-    Background: $p_\sigma$ at the level each sampler is currently using. Histograms: horizontal coordinate
-    of the particles; <span class="swatch solid"></span> exact marginal of $p_{\sigma_1}$,
-    <span class="swatch dashed"></span> exact marginal at the current level.
-  </p>
-
-  <h3>Fraction of particles on the right side, step by step</h3>
-  <canvas id="frac" class="chart"></canvas>
-  <p class="legend">
-    <span class="swatch fixed"></span> fixed level &nbsp;
-    <span class="swatch annealed"></span> annealed &nbsp;
-    <span class="swatch dashed dark"></span> exact under $p_{\sigma_1}$ &nbsp;
-    <span class="swatch dotted"></span> exact under the annealed sampler's current level $p_{\sigma_\ell}$
-  </p>
 </section>
 
 <!-- ===================================================================== -->
 <section id="seeds">
-  <h2>5 · One run is an anecdote: repeat over seeds</h2>
+  <h2><span class="num">5</span> One run is an anecdote: repeat over seeds</h2>
   <p>
-    Runs every seed $1,\dots,R$ with the settings of §4 (new initial points and noise each time, still
-    shared between the two samplers within a seed) and compares the final right-side fraction to the exact value.
+    Runs seeds $1,\dots,R$ with the settings of §4 (new initial points and noise each seed, still shared by the two
+    samplers within a seed) and compares the final right-side fraction to the exact value.
   </p>
   <div class="transport">
     <label class="inline">seeds $R$ <span data-show="seeds"></span>
       <input type="range" min="5" max="50" step="5" data-bind="seeds" /></label>
     <button id="run-seeds">Run</button>
+    <div class="progress"><div id="seed-bar"></div></div>
     <span class="readout" id="seed-progress"></span>
   </div>
   <div class="duo">
@@ -256,32 +342,34 @@
 
 <!-- ===================================================================== -->
 <section id="takeaways">
-  <h2>6 · Takeaways</h2>
-  <ol>
-    <li><strong>The score finds modes; it does not count them.</strong> Inside a mode the score of a mixture
-      is independent of that mode's weight. Weights are encoded only by how often particles <em>cross</em>
-      between modes, and at a small noise level that almost never happens. Fixed-level Langevin returns the
-      split of its initialization (≈ 0.5 from a symmetric start, ≈ 0 when all start on the left) whatever
-      the true weight is.</li>
-    <li><strong>More steps barely help.</strong> Multiplying the budget by 10 hardly moves the fixed-level
-      fraction: crossing time grows like $e^{\text{barrier}}$, not linearly.</li>
-    <li><strong>Annealing turns a crossing problem into a tracking problem.</strong> At $\sigma_L$ the
-      barrier is gone, the split equilibrates, and each smaller level only has to keep it.</li>
-    <li><strong>The ladder must reach high enough.</strong> If $\sigma_L$ is too small, the top level still has
-      a barrier and annealing inherits the fixed-level failure (preset "σ_L too small").</li>
-    <li><strong>…and be fine enough.</strong> With only two levels, the jump from $\sigma_L$ straight to
-      $\sigma_1$ freezes the split of $p_{\sigma_L}$ — which is not the split of $p_{\sigma_1}$ (preset "Too few levels").</li>
-    <li><strong>Step sizes scale with $\sigma_\ell^2$ for a reason.</strong> Large steps where the density is
-      smooth, small ones where it is sharp; too large a $\delta$ violates $\eta_\ell&lt;2(s^2+\sigma_\ell^2)$ at the top
-      levels first, and the annealed chain diverges.</li>
-    <li><strong>When modes overlap, both work.</strong> With small separation the barrier is a nat or two and
-      plain Langevin mixes on its own (preset "Close modes").</li>
-  </ol>
+  <h2><span class="num">6</span> Takeaways</h2>
+  <div class="cards">
+    <div><b>The score finds modes; it does not count them.</b> Inside a mode the score of a mixture does not depend
+      on that mode's weight. Weights are encoded only by how often particles cross, and at a small noise level they
+      almost never do: fixed-level Langevin returns the split of its initialization (≈ 0.5 from a symmetric start,
+      ≈ 0 when all start on the left).</div>
+    <div><b>More steps barely help.</b> Ten times the budget hardly moves the fixed-level fraction: crossing time
+      grows like $e^{\text{barrier}}$, not linearly in the number of steps.</div>
+    <div><b>Annealing turns crossing into tracking.</b> At $\sigma_L$ the barrier is gone and the split equilibrates;
+      each smaller level only has to keep up with a slightly different split.</div>
+    <div><b>The ladder must start high enough…</b> If $\sigma_L$ still leaves a barrier, annealing inherits part of
+      the fixed-level failure ("σ_L too small").</div>
+    <div><b>…and be fine enough.</b> Jumping from $\sigma_L$ straight to $\sigma_1$ freezes the split of $p_{\sigma_L}$,
+      not that of $p_{\sigma_1}$ ("Too few levels").</div>
+    <div><b>Steps scale with $\sigma_\ell^2$, within limits.</b> Too large a $\delta$ breaks
+      $\eta_\ell&lt;2(s^2+\sigma_\ell^2)$ at the top levels first, and the annealed chain diverges ("δ too large").</div>
+    <div><b>When modes overlap, plain Langevin is enough.</b> With a barrier of a nat or two it mixes on its own
+      ("Close modes").</div>
+    <div><b>Next (lecture 3).</b> Let the ladder become continuous and the noising becomes the variance-exploding
+      SDE; sampling then follows its reverse-time SDE, and Langevin steps like the ones here return as the
+      "corrector" in predictor–corrector samplers (Song et al., 2021).</div>
+  </div>
   <h3>References</h3>
   <ul class="refs">
     <li>Y. Song, S. Ermon. <em>Generative Modeling by Estimating Gradients of the Data Distribution.</em> NeurIPS 2019.</li>
     <li>C.-H. Lai, Y. Song, D. Kim, Y. Mitsufuji, S. Ermon. <em>The Principles of Diffusion Models.</em> 2025.</li>
-    <li>Course lecture 2, <em>Score-Based Perspective: From EBMs to NCSN</em> (slides 6–8, 22, 39–45).</li>
+    <li>Course lecture 2, <em>Score-Based Perspective: From EBMs to NCSN</em>.</li>
+    <li>Y. Song, J. Sohl-Dickstein, D. P. Kingma, A. Kumar, S. Ermon, B. Poole. <em>Score-Based Generative Modeling through Stochastic Differential Equations.</em> ICLR 2021.</li>
     <li>G. O. Roberts, R. L. Tweedie. <em>Exponential convergence of Langevin distributions and their discrete approximations.</em> Bernoulli, 1996.</li>
   </ul>
 </section>
@@ -290,6 +378,7 @@
   Everything is computed in your browser from closed-form expressions — no trained network.
   Source and documentation: <a href="https://github.com/kaito2282/diffusion_project">github.com/kaito2282/diffusion_project</a>
 </footer>
+<div id="tooltip" class="tooltip" hidden></div>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

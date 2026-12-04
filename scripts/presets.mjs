@@ -5,18 +5,8 @@
 // exact value under p_{σ_1}.
 import { twoModeMixture, perturb, rightFraction, barrierHeight } from "../src/math/gmm.js";
 import { annealedPlan, fixedPlan, initialParticles, LangevinRun } from "../src/samplers/langevin.js";
+import { BASE, PRESETS, describePatch } from "../src/presets.js";
 
-const BASE = { sep: 10, std: 1, wRight: 0.8, init: "uniform", n: 1000, L: 10, K: 100,
-  sigmaMax: 10, sigmaMin: 0.5, ladder: "geometric", delta: 0.05 };
-const PRESETS = [
-  ["Default", {}],
-  ["All start on the left", { init: "left" }],
-  ["10× budget", { K: 1000 }],
-  ["σ_L too small", { init: "left", sigmaMax: 1.5 }],
-  ["Too few levels", { L: 2, K: 500 }],
-  ["δ too large", { delta: 1 }],
-  ["Close modes", { sep: 4 }],
-];
 const SEEDS = 10;
 const fmt = (a) => {
   const ok = a.filter(Number.isFinite);
@@ -26,7 +16,7 @@ const fmt = (a) => {
 };
 console.log("| scenario | barrier at σ₁ (nats) | exact | fixed level | annealed |");
 console.log("|---|---|---|---|---|");
-for (const [name, patch] of PRESETS) {
+for (const { label, patch } of PRESETS) {
   const c = { ...BASE, ...patch };
   const mix = twoModeMixture(c);
   const truth = rightFraction(perturb(mix, c.sigmaMin));
@@ -42,5 +32,6 @@ for (const [name, patch] of PRESETS) {
     }
   }
   const cell = (k) => (div[k] === SEEDS ? "diverges" : fmt(res[k]) + (div[k] ? ` (${div[k]} diverged)` : ""));
+  const name = Object.keys(patch).length ? `${label} (${describePatch(patch)})` : label;
   console.log(`| ${name} | ${barrierHeight(perturb(mix, c.sigmaMin)).toFixed(1)} | ${truth.toFixed(3)} | ${cell("fixed")} | ${cell("annealed")} |`);
 }

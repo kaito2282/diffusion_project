@@ -40,12 +40,15 @@ right-side fraction is exact: $P(x_1>0) = \sum_k \pi_k\,\Phi\big(\mu_{k,1}/\sqrt
 
 ## 2. How to use
 
+Designed for a desktop browser (≥ 1280 px wide); at 1440×900 the whole §4 stage fits on one screen.
+
 | Section | What to do |
 |---|---|
-| §1 Score | Move $\sigma$, $d$, $s$, $\pi$; hover for the score and the posterior $r_R$; **click** to drop 200 particles and watch Langevin at that $\sigma$. The strip below shows $\log p_\sigma(x,0)$ and the barrier height. |
-| §3 Annealing | The noise ladder used in §4: the marginal of $p_{\sigma_\ell}$, $\sigma_\ell$ and $\eta_\ell$ per level; the active level is highlighted during a run. |
-| §4 Compare | Pick a **preset** (each comes with a one-line explanation) or set target, schedule, steps, initial distribution, $N$, seed. Play / Step / Run to end. Below: histograms with exact marginals, and the right-side fraction over steps for both samplers with the exact value. A warning appears when the step size is large or unstable. |
-| §5 Seeds | Repeats §4 for seeds $1..R$ and reports mean ± std of the final right-side fraction. |
+| §1 Score | Move $\sigma$, $d$, $s$, $\pi$. Hover: tooltip with the exact score, the posteriors $r_R, r_L$ and $\log p_\sigma$, plus the score drawn as an arrow. The dashed line is $r_R=\tfrac12$ — the only thing $\pi$ moves. **Click** to drop 200 particles and run Langevin at that $\sigma$. Below: $\log p_\sigma(x_1,0)$ and the barrier height. |
+| §2 Langevin | 8 particles at one noise level, with trails and a trace of $x_1$ over time; counters for steps, crossings, barrier and time spent on the right. Change $\sigma$ while it runs (0.5: stuck; 2: crossing); switch the noise term off to see plain gradient ascent. |
+| §3 Annealing | The noise ladder used in §4: marginal of $p_{\sigma_\ell}$, $\sigma_\ell$, $\eta_\ell$ per level; the active level is highlighted during a run. |
+| §4 Compare | Pick a **scenario** on the left (each comes with its explanation and the parameters it changes), then Play / Step / Run to end. Big numbers: current right-side fraction vs. the goal. Bars: progress through the noise levels. The annealed view zooms out while $\sigma$ is large. Chart: right-side fraction over steps; the blue band is the exact value at the annealed sampler's current level. "All parameters" opens every setting; a warning appears when the step size is large or unstable. |
+| §5 Seeds | Repeats §4 for seeds $1..R$ and reports mean ± std of the final right-side fraction next to the exact value. |
 
 Run locally: `python3 -m http.server 8000` in this folder, then open http://localhost:8000.
 (Opening `index.html` as a file does not work: ES modules need an HTTP server.)
@@ -57,11 +60,12 @@ Plain HTML/CSS/JavaScript (ES modules) and Canvas 2D; KaTeX from a CDN for equat
 ```
 index.html            text, equations, layout
 style.css
+src/presets.js        §4 scenarios (shared with scripts/presets.mjs)
 src/math/rng.js       seeded PRNG (mulberry32) + Box–Muller normals
 src/math/gmm.js       p_σ, score (log-sum-exp), Φ, exact right fraction, x-marginal, barrier height
 src/samplers/langevin.js  noise ladder, annealed/fixed plans, LangevinRun (step-wise), stability check
-src/viz/canvas.js     heatmap, score arrows, particles
-src/viz/plots.js      histogram, line chart, seed strip plot, ladder, log-density slice
+src/viz/canvas.js     zoomable view, heatmap, score arrows, r_R = ½ boundary, particles
+src/viz/plots.js      histogram, line chart, seed strip plot, ladder, level bar, x₁ traces, log-density slice
 src/ui/state.js       one parameter store bound to all inputs
 src/main.js           page wiring and animation
 tests/math.test.js    correctness checks (node --test)
@@ -89,12 +93,12 @@ would have std $\sqrt{0.8\cdot0.2/1000}\approx 0.013$.
 | scenario | barrier at σ₁ (nats) | exact | fixed level | annealed |
 |---|---|---|---|---|
 | Default | 10.0 | 0.800 | 0.507 ± 0.014 | 0.789 ± 0.012 |
-| All start on the left (`init = left`) | 10.0 | 0.800 | 0.004 ± 0.002 | 0.789 ± 0.012 |
-| 10× budget (`K = 1000`) | 10.0 | 0.800 | 0.521 ± 0.011 | 0.796 ± 0.014 |
-| σ_L too small (`σ_L = 1.5`, left start) | 10.0 | 0.800 | 0.004 ± 0.002 | 0.442 ± 0.017 |
-| Too few levels (`L = 2, K = 500`) | 10.0 | 0.800 | 0.507 ± 0.014 | 0.614 ± 0.014 |
-| δ too large (`δ = 1`) | 10.0 | 0.800 | 0.604 ± 0.019 | diverges |
-| Close modes (`d = 4`) | 1.7 | 0.778 | 0.773 ± 0.011 | 0.771 ± 0.015 |
+| All start on the left (initial distribution = left) | 10.0 | 0.800 | 0.004 ± 0.002 | 0.789 ± 0.012 |
+| 10× budget (K = 1000) | 10.0 | 0.800 | 0.521 ± 0.011 | 0.796 ± 0.014 |
+| σ_L too small (initial distribution = left, σ_L = 1.5) | 10.0 | 0.800 | 0.004 ± 0.002 | 0.442 ± 0.017 |
+| Too few levels (L = 2, K = 500) | 10.0 | 0.800 | 0.507 ± 0.014 | 0.614 ± 0.014 |
+| δ too large (δ = 1) | 10.0 | 0.800 | 0.604 ± 0.019 | diverges |
+| Close modes (d = 4) | 1.7 | 0.778 | 0.773 ± 0.011 | 0.771 ± 0.015 |
 
 1. **The score finds the modes but not their weights.** Fixed-level Langevin keeps the split of its
    initialization: ≈ 0.5 from a symmetric start, ≈ 0 when every particle starts on the left. Its spread over
@@ -112,9 +116,13 @@ would have std $\sqrt{0.8\cdot0.2/1000}\approx 0.013$.
    are wider than $p_{\sigma_1}$'s, so it crosses more (0.604).
 7. **When modes overlap, plain Langevin is enough** (barrier 1.7 nats): both agree with the exact value.
 
+Seed 1 of each scenario is what the page shows when you pick it, so the live numbers differ slightly from the
+means above (e.g. Default: fixed 0.522, annealed 0.783).
+
 ## 5. References
 
 - Y. Song, S. Ermon. *Generative Modeling by Estimating Gradients of the Data Distribution.* NeurIPS 2019.
 - C.-H. Lai, Y. Song, D. Kim, Y. Mitsufuji, S. Ermon. *The Principles of Diffusion Models.* 2025.
 - Course lecture 2, *Score-Based Perspective: From EBMs to NCSN*.
+- Y. Song, J. Sohl-Dickstein, D. P. Kingma, A. Kumar, S. Ermon, B. Poole. *Score-Based Generative Modeling through Stochastic Differential Equations.* ICLR 2021.
 - G. O. Roberts, R. L. Tweedie. *Exponential convergence of Langevin distributions and their discrete approximations.* Bernoulli, 1996.

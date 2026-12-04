@@ -1,11 +1,13 @@
-// Canvas helpers: crisp sizing on high-DPI screens, a world↔pixel transform,
-// a cached density heatmap and a score-arrow field.
+// Canvas helpers: crisp sizing on high-DPI screens, a world↔pixel transform
+// that can zoom with the noise level, a cached density heatmap, a score-arrow
+// field and particles.
 
 import { logDensity, score } from "../math/gmm.js";
 
 export const COLORS = {
   fixed: "#d9622b",
   annealed: "#2563eb",
+  burst: "#c026d3",
   truth: "#111827",
   level: "#6b7280",
   ink: "#1f2937",
@@ -13,8 +15,18 @@ export const COLORS = {
   muted: "#9ca3af",
 };
 
-/** World window shown in every 2-D panel (3:2 aspect, matches the canvases). */
-export const DOMAIN = { xmin: -14, xmax: 14, ymin: -28 / 3, ymax: 28 / 3 };
+/** Panels are 2:1. The default window is x ∈ [−16, 16], y ∈ [−8, 8]. */
+export const ASPECT = 2;
+export const BASE_HALF_WIDTH = 16;
+
+/**
+ * Half-width of the window that shows p_σ well: the two means plus about
+ * three standard deviations of a perturbed component, never smaller than the
+ * default window. For σ = 10, s = 1, d = 10 this is ≈ 37.
+ */
+export function halfWidthFor(sep, std, sigma) {
+  return Math.max(BASE_HALF_WIDTH, sep / 2 + 3.2 * Math.sqrt(std * std + sigma * sigma));
+}
 
 /** Resize the backing store to the CSS size × devicePixelRatio; return ctx. */
 export function fitCanvas(canvas) {
@@ -34,15 +46,26 @@ export function fitCanvas(canvas) {
 }
 
 export class View {
-  constructor(d = DOMAIN) {
-    Object.assign(this, d);
+  constructor(halfWidth = BASE_HALF_WIDTH) {
+    this.setHalfWidth(halfWidth);
     this.w = 1;
     this.h = 1;
+  }
+  setHalfWidth(hw) {
+    this.hw = hw;
+    this.xmin = -hw;
+    this.xmax = hw;
+    this.ymin = -hw / ASPECT;
+    this.ymax = hw / ASPECT;
+    return this;
   }
   size(w, h) {
     this.w = w;
     this.h = h;
     return this;
+  }
+  get zoom() {
+    return this.hw / BASE_HALF_WIDTH;
   }
   px(x) {
     return ((x - this.xmin) / (this.xmax - this.xmin)) * this.w;
@@ -61,18 +84,26 @@ export class View {
   }
 }
 
+/** A "nice" tick spacing (1, 2 or 5 × 10^k) giving about `target` ticks. */
+export function niceStep(range, target = 6) {
+  const raw = range / target;
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const m = raw / p;
+  return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p;
+}
+
 // ---- density heatmap -------------------------------------------------------
 
 const heatCache = new Map();
-const HEAT_NX = 210;
-const HEAT_NY = 140;
+const HEAT_NX = 240;
+const HEAT_NY = 120;
 
 /**
- * Offscreen image of p_σ on DOMAIN. Shade ∝ (p / p_max)^0.5 so the lighter
- * mode stays visible next to the heavier one.
+ * Offscreen image of p_σ on the view's window. Shade ∝ (p / p_max)^0.5 so the
+ * lighter mode stays visible next to the heavier one.
  */
-function heatImage(comps) {
-  const key = JSON.stringify(comps);
+function heatImage(comps, view) {
+  const key = JSON.stringify(comps) + "|" + view.hw.toFixed(4);
   if (heatCache.has(key)) return heatCache.get(key);
   const c = document.createElement("canvas");
   c.width = HEAT_NX;
@@ -82,17 +113,16 @@ function heatImage(comps) {
   const vals = new Float64Array(HEAT_NX * HEAT_NY);
   let max = -Infinity;
   for (let j = 0; j < HEAT_NY; j++) {
-    const y = DOMAIN.ymax - ((j + 0.5) / HEAT_NY) * (DOMAIN.ymax - DOMAIN.ymin);
+    const y = view.ymax - ((j + 0.5) / HEAT_NY) * (view.ymax - view.ymin);
     for (let i = 0; i < HEAT_NX; i++) {
-      const x = DOMAIN.xmin + ((i + 0.5) / HEAT_NX) * (DOMAIN.xmax - DOMAIN.xmin);
+      const x = view.xmin + ((i + 0.5) / HEAT_NX) * (view.xmax - view.xmin);
       const l = logDensity(comps, x, y);
       vals[j * HEAT_NX + i] = l;
       if (l > max) max = l;
     }
   }
-  // white (0) → slate (1)
   const lo = [255, 255, 255];
-  const hi = [71, 85, 105];
+  const hi = [100, 116, 139]; // white → slate-500
   for (let p = 0; p < vals.length; p++) {
     const t = Math.sqrt(Math.exp(vals[p] - max));
     img.data[4 * p] = lo[0] + (hi[0] - lo[0]) * t;
@@ -101,16 +131,17 @@ function heatImage(comps) {
     img.data[4 * p + 3] = 255;
   }
   g.putImageData(img, 0, 0);
-  if (heatCache.size > 80) heatCache.delete(heatCache.keys().next().value);
+  if (heatCache.size > 120) heatCache.delete(heatCache.keys().next().value);
   heatCache.set(key, c);
   return c;
 }
 
 export function drawHeatmap(ctx, view, comps) {
   ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(heatImage(comps), 0, 0, view.w, view.h);
+  ctx.drawImage(heatImage(comps, view), 0, 0, view.w, view.h);
 }
 
+/** Tick labels along the bottom, the line x = 0, and the zoom factor. */
 export function drawAxesOverlay(ctx, view) {
   ctx.save();
   ctx.strokeStyle = "rgba(17,24,39,0.35)";
@@ -120,12 +151,34 @@ export function drawAxesOverlay(ctx, view) {
   ctx.lineTo(view.px(0), view.h);
   ctx.stroke();
   ctx.setLineDash([]);
-  ctx.fillStyle = "rgba(17,24,39,0.55)";
   ctx.font = "11px system-ui, sans-serif";
   ctx.textAlign = "center";
-  for (const x of [-10, -5, 5, 10]) ctx.fillText(String(x), view.px(x), view.h - 4);
-  ctx.textAlign = "left";
-  ctx.fillText("x = 0", view.px(0) + 4, 12);
+  const step = niceStep(view.xmax - view.xmin, 7);
+  for (let x = Math.ceil(view.xmin / step) * step; x <= view.xmax; x += step) {
+    if (Math.abs(x) < 1e-9) continue;
+    ctx.strokeStyle = "rgba(17,24,39,0.35)";
+    ctx.beginPath();
+    ctx.moveTo(view.px(x), view.h);
+    ctx.lineTo(view.px(x), view.h - 5);
+    ctx.stroke();
+    label(ctx, String(Math.round(x)), view.px(x), view.h - 8, "center");
+  }
+  label(ctx, "x₁ = 0", view.px(0) + 4, 13, "left");
+  if (view.zoom > 1.01) label(ctx, `zoomed out ×${view.zoom.toFixed(1)}`, 6, 13, "left", "#1d4ed8");
+  ctx.restore();
+}
+
+/** Text on a translucent white box, readable over any background. */
+export function label(ctx, s, x, y, align = "left", color = "#374151") {
+  ctx.save();
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.textAlign = align;
+  const w = ctx.measureText(s).width;
+  const x0 = align === "center" ? x - w / 2 : align === "right" ? x - w : x;
+  ctx.fillStyle = "rgba(255,255,255,0.82)";
+  ctx.fillRect(x0 - 3, y - 10, w + 6, 14);
+  ctx.fillStyle = color;
+  ctx.fillText(s, x, y);
   ctx.restore();
 }
 
@@ -136,7 +189,7 @@ export function drawAxesOverlay(ctx, view) {
  * tanh(|s| / median|s|) because the raw magnitude grows linearly away from
  * the modes and would swamp the picture.
  */
-export function drawScoreField(ctx, view, comps, nx = 28, ny = 18) {
+export function drawScoreField(ctx, view, comps, nx = 22, ny = 11) {
   const pts = [];
   const g = [0, 0];
   const mags = [];
@@ -154,18 +207,17 @@ export function drawScoreField(ctx, view, comps, nx = 28, ny = 18) {
   const ref = mags[Math.floor(mags.length / 2)] || 1;
   const cell = Math.min(view.w / nx, view.h / ny);
   ctx.save();
-  ctx.strokeStyle = "rgba(17,24,39,0.75)";
-  ctx.fillStyle = "rgba(17,24,39,0.75)";
-  ctx.lineWidth = 1.1;
+  ctx.strokeStyle = "rgba(17,24,39,0.55)";
+  ctx.fillStyle = "rgba(17,24,39,0.55)";
+  ctx.lineWidth = 1.2;
   for (const [x, y, gx, gy, m] of pts) {
     if (m < 1e-12) continue;
-    const len = 0.85 * cell * Math.tanh(m / ref);
-    // screen y points down, world y up
+    const len = 0.8 * cell * Math.tanh(m / ref);
     const ux = gx / m;
-    const uy = -gy / m;
+    const uy = -gy / m; // screen y points down
     const x0 = view.px(x) - (ux * len) / 2;
     const y0 = view.py(y) - (uy * len) / 2;
-    drawArrow(ctx, x0, y0, x0 + ux * len, y0 + uy * len);
+    drawArrow(ctx, x0, y0, x0 + ux * len, y0 + uy * len, 5);
   }
   ctx.restore();
 }
@@ -182,6 +234,28 @@ export function drawArrow(ctx, x0, y0, x1, y1, head = 4) {
   ctx.lineTo(x1 - head * Math.cos(a + 0.45), y1 - head * Math.sin(a + 0.45));
   ctx.closePath();
   ctx.fill();
+}
+
+/**
+ * The line where the two components are equally likely, r_R = r_L = 1/2.
+ * With equal variances v it is vertical, at x* = −v log(π_R/π_L) / d:
+ * the weights move only this line, not the arrows on either side of it.
+ */
+export function drawBoundary(ctx, view, comps) {
+  const [L, R] = comps;
+  const d = R.mx - L.mx;
+  const xs = (-L.v * Math.log(R.w / L.w)) / d + (R.mx + L.mx) / 2;
+  if (!view.inside(xs, 0)) return;
+  ctx.save();
+  ctx.strokeStyle = COLORS.burst;
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([6, 4]);
+  ctx.beginPath();
+  ctx.moveTo(view.px(xs), 18);
+  ctx.lineTo(view.px(xs), view.h - 18);
+  ctx.stroke();
+  ctx.restore();
+  label(ctx, `r_R = ½ at x₁ = ${xs.toFixed(2)}`, view.px(xs) + 5, view.h - 24, "left", COLORS.burst);
 }
 
 /** Particles as small dots; returns how many fell outside the window. */

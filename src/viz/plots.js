@@ -1,7 +1,7 @@
 // 1-D plots drawn directly on canvas: histogram with analytic curves,
 // line chart of the right-side fraction, seed strip plot, noise ladder.
 
-import { COLORS } from "./canvas.js";
+import { COLORS, niceStep } from "./canvas.js";
 import { marginalX, perturb, logDensity } from "../math/gmm.js";
 
 const FONT = "11px system-ui, sans-serif";
@@ -22,8 +22,9 @@ function text(ctx, s, x, y, align = "left", color = COLORS.ink) {
  * Histogram of the horizontal coordinate (as a density, so it is comparable
  * to the analytic marginal), plus curves [{ f, color, dash, label }].
  */
-export function histogram(ctx, w, h, xs, { color, lo = -14, hi = 14, bins = 56, curves = [] }) {
+export function histogram(ctx, w, h, xs, { color, lo = -14, hi = 14, bins = 56, curves = [], legend = false }) {
   const F = frame(ctx, w, h);
+  if (legend) F.y0 += 12; // keep the legend row clear of the bars and curves
   const width = (hi - lo) / bins;
   const counts = new Float64Array(bins);
   let n = 0;
@@ -72,8 +73,29 @@ export function histogram(ctx, w, h, xs, { color, lo = -14, hi = 14, bins = 56, 
   ctx.lineTo(X(0), F.y1);
   ctx.stroke();
   ctx.setLineDash([]);
-  for (const t of [-10, -5, 0, 5, 10]) text(ctx, String(t), X(t), h - 6, "center", COLORS.level);
-  text(ctx, "density", 4, F.y0 + 8, "left", COLORS.level);
+  const st = niceStep(hi - lo, 7);
+  for (let t = Math.ceil(lo / st) * st; t <= hi; t += st) text(ctx, String(Math.round(t)), X(t), h - 6, "center", COLORS.level);
+  text(ctx, "density of x₁", 4, legend ? 10 : F.y0 + 8, "left", COLORS.level);
+  if (legend) {
+    F.y0 = 2; // legend row sits above the plot area
+    // laid out left to right, right-aligned as a block
+    ctx.font = FONT;
+    const items = curves.map((c, k) => ({ c, s: k === 0 ? "exact p_σ₁" : "exact, current level" }));
+    const widths = items.map((it) => ctx.measureText(it.s).width);
+    let x = F.x1 - widths.reduce((acc, tw) => acc + 20 + tw + 12, -12);
+    items.forEach(({ c, s: str }, k) => {
+      ctx.strokeStyle = c.color;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash(c.dash || []);
+      ctx.beginPath();
+      ctx.moveTo(x, F.y0 + 4);
+      ctx.lineTo(x + 16, F.y0 + 4);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      text(ctx, str, x + 20, F.y0 + 8, "left", COLORS.level);
+      x += 20 + widths[k] + 12;
+    });
+  }
   ctx.restore();
 }
 
@@ -106,12 +128,17 @@ export function lineChart(ctx, w, h, { T, series = [], hlines = [], stairs = [],
     ctx.stroke();
   }
   for (const s of stairs) {
+    // exact fraction of the current level: a wide translucent band the
+    // annealed curve should run inside of
     ctx.strokeStyle = s.color;
-    ctx.lineWidth = 1.2;
-    ctx.setLineDash(s.dash || [2, 3]);
+    ctx.globalAlpha = 0.22;
+    ctx.lineWidth = 9;
+    ctx.lineJoin = "round";
     ctx.beginPath();
     s.data.forEach((v, t) => (t ? ctx.lineTo(X(t), Y(v)) : ctx.moveTo(X(t), Y(v))));
     ctx.stroke();
+    ctx.globalAlpha = 1;
+    if (s.label) text(ctx, s.label, X(0) + 6, Y(s.data[0]) + 18, "left", s.color);
   }
   for (const l of hlines) {
     ctx.strokeStyle = l.color;
@@ -193,8 +220,8 @@ export function ladderPlot(ctx, w, h, { mix, plan, active = -1 }) {
   const n = plan.length;
   const gap = 6;
   const cw = (w - gap * (n - 1)) / n;
-  const lo = -14;
-  const hi = 14;
+  const lo = -16;
+  const hi = 16;
   ctx.save();
   plan.forEach((p, k) => {
     const x0 = k * (cw + gap);
@@ -234,10 +261,8 @@ export function ladderPlot(ctx, w, h, { mix, plan, active = -1 }) {
 }
 
 /** log p_σ(x, 0) along the horizontal axis, with the barrier annotated. */
-export function slicePlot(ctx, w, h, comps, barrier) {
+export function slicePlot(ctx, w, h, comps, barrier, lo = -16, hi = 16) {
   const F = frame(ctx, w, h);
-  const lo = -14;
-  const hi = 14;
   const N = 300;
   const vals = [];
   for (let i = 0; i <= N; i++) vals.push(logDensity(comps, lo + ((hi - lo) * i) / N, 0));
@@ -259,8 +284,8 @@ export function slicePlot(ctx, w, h, comps, barrier) {
   ctx.moveTo(F.x0, F.y1);
   ctx.lineTo(F.x1, F.y1);
   ctx.stroke();
-  for (const t of [-10, -5, 0, 5, 10]) text(ctx, String(t), X(t), h - 6, "center", COLORS.level);
-  text(ctx, "log p_σ(x, 0)", F.x0 + 4, F.y0 + 10, "left", COLORS.level);
+  for (const t of [-15, -10, -5, 0, 5, 10, 15]) text(ctx, String(t), X(t), h - 6, "center", COLORS.level);
+  text(ctx, "log p_σ(x₁, 0)", F.x0 + 4, F.y0 + 10, "left", COLORS.level);
   text(ctx, `barrier ≈ ${barrier.toFixed(1)} nats`, F.x1 - 2, F.y0 + 10, "right", COLORS.ink);
   ctx.restore();
 }
@@ -270,4 +295,80 @@ function fmt(v) {
   if (v >= 10) return v.toFixed(1);
   if (v >= 1) return v.toFixed(2);
   return v.toPrecision(2);
+}
+
+/**
+ * Compact progress bar over the levels of a plan: one cell per level, the
+ * finished part of the active level filled in.
+ */
+export function ladderBar(ctx, w, h, { plan, level, inLevel, done, color }) {
+  const n = plan.length;
+  const gap = 3;
+  const cw = (w - gap * (n - 1)) / n;
+  ctx.save();
+  ctx.font = "10px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  plan.forEach((p, k) => {
+    const x0 = k * (cw + gap);
+    const frac = done || k < level ? 1 : k === level ? inLevel / p.steps : 0;
+    ctx.fillStyle = "#f3f4f6";
+    ctx.fillRect(x0, 0, cw, h);
+    ctx.fillStyle = color;
+    ctx.globalAlpha = k === level && !done ? 0.9 : 0.35;
+    ctx.fillRect(x0, 0, cw * frac, h);
+    ctx.globalAlpha = 1;
+    const active = k === level && !done;
+    ctx.fillStyle = active && frac > 0.5 ? "#fff" : COLORS.ink;
+    ctx.font = (active ? "600 " : "") + "10px system-ui, sans-serif";
+    const txt = cw > 58 ? `σ=${fmt(p.sigma)}` : fmt(p.sigma);
+    if (cw > 26) ctx.fillText(txt, x0 + cw / 2, h / 2 + 3.5);
+  });
+  ctx.restore();
+}
+
+/**
+ * Horizontal coordinate of a few particles against the step number, with
+ * the two means marked. A particle that crosses jumps from one band to the
+ * other.
+ */
+export function traceChart(ctx, w, h, { traces, colors, t0, t1, means }) {
+  const F = frame(ctx, w, h);
+  const lo = Math.min(...means) - 6;
+  const hi = Math.max(...means) + 6;
+  const X = (t) => F.x0 + ((t - t0) / Math.max(1, t1 - t0)) * (F.x1 - F.x0);
+  const Y = (v) => F.y1 - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (F.y1 - F.y0);
+  ctx.save();
+  ctx.strokeStyle = COLORS.grid;
+  for (const m of means) {
+    ctx.beginPath();
+    ctx.moveTo(F.x0, Y(m));
+    ctx.lineTo(F.x1, Y(m));
+    ctx.stroke();
+  }
+  ctx.setLineDash([3, 3]);
+  ctx.strokeStyle = COLORS.muted;
+  ctx.beginPath();
+  ctx.moveTo(F.x0, Y(0));
+  ctx.lineTo(F.x1, Y(0));
+  ctx.stroke();
+  ctx.setLineDash([]);
+  text(ctx, "μ_R", F.x0 - 4, Y(Math.max(...means)) + 4, "right", COLORS.level);
+  text(ctx, "μ_L", F.x0 - 4, Y(Math.min(...means)) + 4, "right", COLORS.level);
+  text(ctx, "0", F.x0 - 4, Y(0) + 4, "right", COLORS.level);
+  traces.forEach((tr, k) => {
+    ctx.strokeStyle = colors[k % colors.length];
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    let first = true;
+    for (const [t, v] of tr) {
+      if (t < t0) continue;
+      first ? ctx.moveTo(X(t), Y(v)) : ctx.lineTo(X(t), Y(v));
+      first = false;
+    }
+    ctx.stroke();
+  });
+  text(ctx, String(Math.round(t0)), F.x0, h - 6, "left", COLORS.level);
+  text(ctx, `step ${Math.round(t1)}`, F.x1, h - 6, "right", COLORS.level);
+  text(ctx, "x₁ of each particle", F.x0 + 4, F.y0 + 8, "left", COLORS.level);
+  ctx.restore();
 }

@@ -9,6 +9,11 @@ export const state = {
   wRight: 0.8,
   // §1 score explorer
   sigmaExplore: 1,
+  showArrows: true,
+  // §2 single-level Langevin trajectories
+  sigmaTraj: 0.5,
+  trajNoise: true,
+  trajInit: "left",
   // §4 comparison
   init: "uniform",
   n: 1000,
@@ -37,6 +42,7 @@ export function set(patch) {
 }
 
 function fromInput(el) {
+  if (el.type === "checkbox") return el.checked;
   if (el.tagName === "SELECT" && el.dataset.num === undefined) return el.value;
   const v = Number(el.value);
   return el.dataset.scale === "log" ? Math.pow(10, v) : v;
@@ -56,7 +62,8 @@ function format(el, v) {
 export function syncInputs(root = document) {
   for (const el of root.querySelectorAll("[data-bind]")) {
     const v = state[el.dataset.bind];
-    if (document.activeElement !== el || el.type !== "number") el.value = toInput(el, v);
+    if (el.type === "checkbox") el.checked = Boolean(v);
+    else if (document.activeElement !== el || el.type !== "number") el.value = toInput(el, v);
   }
   for (const el of root.querySelectorAll("[data-show]")) {
     el.textContent = format(el, state[el.dataset.show]);
@@ -65,7 +72,7 @@ export function syncInputs(root = document) {
 
 export function bindInputs(root = document) {
   for (const el of root.querySelectorAll("[data-bind]")) {
-    const ev = el.tagName === "SELECT" || el.type === "number" ? "change" : "input";
+    const ev = el.tagName === "SELECT" || el.type === "number" || el.type === "checkbox" ? "change" : "input";
     el.addEventListener(ev, () => {
       const v = fromInput(el);
       if (typeof v === "number" && !Number.isFinite(v)) return;
