@@ -57,8 +57,11 @@ spill across $x_1 = 0$: $P_{p_\sigma}(x_1>0) = \sum_k \pi_k\,\Phi\big(\mu_{k,1}/
 **Why annealing works.** Both the split and the barrier of $p_\sigma$ are exact functions of $\sigma$. As $\sigma$
 decreases, the split reaches $0.794$ at $\sigma \approx 1.9$, where the barrier is still only $2.8$ nats; the barrier
 passes $6$ nats only around $\sigma \approx 1$, where the split is already $0.800$ (tables under
-"Observations" below). So the split is
-settled while crossing is still easy. Lowering $\sigma$ slowly, the particles stay near $p_\sigma$ at every level and
+"Observations" below). So the split is settled while crossing is still easy. This ordering is structural: with
+$z = (d/2)/\sqrt{s^2+\sigma^2}$, the split error of $p_\sigma$ is exactly $(\pi_R-\pi_L)\,\Phi(-z) \approx
+(\pi_R-\pi_L)\,e^{-z^2/2}/(z\sqrt{2\pi})$, and the barrier is $\approx z^2/2$ once the modes separate
+(10.00 vs. 10.01 nats at $\sigma=0.5$; 2.73 vs. 2.79 at $\sigma=1.89$). The error that remains to be fixed shrinks like
+$e^{-\text{barrier}}$ while the time needed to fix it grows like $e^{+\text{barrier}}$. Lowering $\sigma$ slowly, the particles stay near $p_\sigma$ at every level and
 arrive at the right split; jumping to a small $\sigma$ (a *quench*) freezes the split of the level they left.
 
 **Annealed Langevin dynamics** (lecture 2, slides 42–44): for $\ell = L,\dots,1$ run $K$ Langevin steps on

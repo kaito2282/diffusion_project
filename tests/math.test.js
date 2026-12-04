@@ -151,6 +151,13 @@ test("barrier grows as σ shrinks while the split approaches the weights (§3 ch
   // the split is essentially final while crossing is still easy
   const at19 = perturb(mix, 1.89);
   assert.ok(Math.abs(rightFraction(at19) - 0.8) < 0.01 && barrierHeight(at19) < 3);
+  // why: with z = (d/2)/√(s²+σ²), split error = (π_R − π_L) Φ(−z) exactly, barrier ≈ z²/2
+  for (const sigma of [0.5, 1, 1.89, 3, 10]) {
+    const comps = perturb(mix, sigma);
+    const z = 5 / Math.sqrt(1 + sigma * sigma);
+    assert.ok(Math.abs(0.8 - rightFraction(comps) - 0.6 * normCdf(-z)) < 1e-12, `split σ=${sigma}`);
+    if (sigma < 2) assert.ok(Math.abs(barrierHeight(comps) - (z * z) / 2) < 0.1, `barrier σ=${sigma}`);
+  }
 });
 
 test("§3 sandbox: a slow descent follows the split, a quench freezes it", () => {

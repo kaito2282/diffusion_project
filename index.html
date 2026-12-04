@@ -221,6 +221,13 @@
         exactly as long as it is needed.
       </p>
       <p>
+        This is not luck. Both curves are set by one number, $z = (d/2)/\sqrt{s^2+\sigma^2}$ — how many standard
+        deviations each mode sits from $x_1 = 0$. The split error is exactly
+        $(\pi_R-\pi_L)\,\Phi(-z) \approx (\pi_R-\pi_L)\,e^{-z^2/2}/(z\sqrt{2\pi})$, and the barrier is
+        $\approx z^2/2$. So the error left to fix shrinks like $e^{-\text{barrier}}$ while the time needed to fix it
+        grows like $e^{+\text{barrier}}$.
+      </p>
+      <p>
         So the recipe is: start where the barrier is gone, and lower $\sigma$ <em>slowly enough that the particles keep up
         with the black curve</em> while it is still changing. Try it — you are the noise scheduler.
       </p>
