@@ -1,0 +1,149 @@
+// Two-dimensional Gaussian mixture with isotropic components, and everything
+// we need about it in closed form.
+//
+//   p_data(x) = Σ_k π_k N(x; μ_k, s_k² I)
+//
+// Perturbing with Gaussian noise of level σ (x̃ = x + σ ε) convolves each
+// component with N(0, σ² I), so the perturbed density stays a mixture:
+//
+//   p_σ(x̃) = Σ_k π_k N(x̃; μ_k, (s_k² + σ²) I)
+//
+// Its score is a responsibility-weighted average of component scores:
+//
+//   ∇ log p_σ(x̃) = Σ_k r_k(x̃) (μ_k − x̃) / v_k,   v_k = s_k² + σ²,
+//   r_k(x̃) = π_k N(x̃; μ_k, v_k I) / p_σ(x̃)      (posterior of component k)
+//
+// No network is trained: this exact score plays the role of s_φ*(x̃, σ).
+
+/**
+ * A two-mode mixture on the horizontal axis.
+ *   sep    distance between the two means: μ_L = (−sep/2, 0), μ_R = (+sep/2, 0)
+ *   std    component standard deviation s (both components)
+ *   wRight mixture weight of the right component (left gets 1 − wRight)
+ */
+export function twoModeMixture({ sep, std, wRight }) {
+  return [
+    { w: 1 - wRight, mx: -sep / 2, my: 0, s2: std * std },
+    { w: wRight, mx: sep / 2, my: 0, s2: std * std },
+  ];
+}
+
+/** Components of p_σ: same weights and means, variances s_k² + σ². */
+export function perturb(mix, sigma) {
+  const sig2 = sigma * sigma;
+  return mix.map((c) => ({ w: c.w, mx: c.mx, my: c.my, v: c.s2 + sig2 }));
+}
+
+/** log N(x; μ, v I) in two dimensions. */
+function logNormal2(x, y, c) {
+  const dx = x - c.mx;
+  const dy = y - c.my;
+  return -(dx * dx + dy * dy) / (2 * c.v) - Math.log(2 * Math.PI * c.v);
+}
+
+/** log p_σ(x, y), computed with log-sum-exp so far tails do not underflow. */
+export function logDensity(comps, x, y) {
+  let m = -Infinity;
+  const l = new Array(comps.length);
+  for (let k = 0; k < comps.length; k++) {
+    l[k] = Math.log(comps[k].w) + logNormal2(x, y, comps[k]);
+    if (l[k] > m) m = l[k];
+  }
+  let s = 0;
+  for (let k = 0; k < comps.length; k++) s += Math.exp(l[k] - m);
+  return m + Math.log(s);
+}
+
+/**
+ * Score ∇ log p_σ at (x, y), written into out = [gx, gy].
+ * Responsibilities r_k are a softmax of log π_k + log N_k, normalized by
+ * subtracting the largest logit (numerically stable far from every mode).
+ */
+export function score(comps, x, y, out = [0, 0]) {
+  const K = comps.length;
+  let m = -Infinity;
+  const l = scratch(K);
+  for (let k = 0; k < K; k++) {
+    l[k] = Math.log(comps[k].w) + logNormal2(x, y, comps[k]);
+    if (l[k] > m) m = l[k];
+  }
+  let z = 0;
+  for (let k = 0; k < K; k++) {
+    l[k] = Math.exp(l[k] - m);
+    z += l[k];
+  }
+  let gx = 0;
+  let gy = 0;
+  for (let k = 0; k < K; k++) {
+    const r = l[k] / z; // r_k(x)
+    const c = comps[k];
+    gx += (r * (c.mx - x)) / c.v;
+    gy += (r * (c.my - y)) / c.v;
+  }
+  out[0] = gx;
+  out[1] = gy;
+  return out;
+}
+
+let scratchBuf = new Float64Array(8);
+function scratch(K) {
+  if (scratchBuf.length < K) scratchBuf = new Float64Array(K);
+  return scratchBuf;
+}
+
+/** Standard normal CDF Φ via erf (Abramowitz & Stegun 7.1.26, |error| < 1.5e-7). */
+export function normCdf(t) {
+  const z = Math.abs(t) / Math.SQRT2;
+  const k = 1 / (1 + 0.3275911 * z);
+  const poly =
+    k * (0.254829592 + k * (-0.284496736 + k * (1.421413741 + k * (-1.453152027 + k * 1.061405429))));
+  const erf = 1 - poly * Math.exp(-z * z);
+  return t >= 0 ? 0.5 * (1 + erf) : 0.5 * (1 - erf);
+}
+
+/**
+ * P(x > 0) under p_σ — the exact "fraction on the right side":
+ *   Σ_k π_k Φ(μ_k,x / √v_k)
+ */
+export function rightFraction(comps) {
+  let p = 0;
+  for (const c of comps) p += c.w * normCdf(c.mx / Math.sqrt(c.v));
+  return p;
+}
+
+/** Density of the horizontal coordinate under p_σ: Σ_k π_k N(x; μ_k,x, v_k). */
+export function marginalX(comps, x) {
+  let p = 0;
+  for (const c of comps) {
+    const d = x - c.mx;
+    p += (c.w * Math.exp(-(d * d) / (2 * c.v))) / Math.sqrt(2 * Math.PI * c.v);
+  }
+  return p;
+}
+
+/**
+ * Height of the density barrier between the two modes along the horizontal
+ * axis: log p_σ at the higher mode minus log p_σ at the lowest point between
+ * the means. Large values mean Langevin rarely crosses (escape time grows
+ * roughly like exp(barrier)).
+ */
+export function barrierHeight(comps) {
+  const xs = comps.map((c) => c.mx);
+  const lo = Math.min(...xs);
+  const hi = Math.max(...xs);
+  let peak = -Infinity;
+  let valley = Infinity;
+  const n = 400;
+  // the peak may sit slightly off the mean once components overlap
+  for (let i = 0; i <= n; i++) {
+    const x = lo - 2 + ((hi - lo + 4) * i) / n;
+    const l = logDensity(comps, x, 0);
+    if (l > peak) peak = l;
+  }
+  for (let i = 0; i <= n; i++) {
+    const x = lo + ((hi - lo) * i) / n;
+    const l = logDensity(comps, x, 0);
+    if (l < valley) valley = l;
+  }
+  return Math.max(0, peak - valley);
+}

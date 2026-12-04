@@ -1,0 +1,107 @@
+// Correctness checks for the math core. Run with: npm test  (node --test)
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { RNG } from "../src/math/rng.js";
+import {
+  twoModeMixture, perturb, logDensity, score, normCdf, rightFraction, marginalX,
+} from "../src/math/gmm.js";
+import {
+  annealedPlan, fixedPlan, initialParticles, LangevinRun, noiseLadder,
+} from "../src/samplers/langevin.js";
+
+const mix = twoModeMixture({ sep: 10, std: 1, wRight: 0.8 });
+
+test("score equals the finite-difference gradient of log p_σ", () => {
+  const h = 1e-5;
+  for (const sigma of [0.3, 1, 5]) {
+    const comps = perturb(mix, sigma);
+    for (const [x, y] of [[0, 0], [-4.2, 1.3], [6, -2], [0.7, 3], [-15, 9]]) {
+      const [gx, gy] = score(comps, x, y);
+      const fx = (logDensity(comps, x + h, y) - logDensity(comps, x - h, y)) / (2 * h);
+      const fy = (logDensity(comps, x, y + h) - logDensity(comps, x, y - h)) / (2 * h);
+      assert.ok(Math.abs(gx - fx) < 1e-5 * (1 + Math.abs(fx)), `gx σ=${sigma} (${x},${y})`);
+      assert.ok(Math.abs(gy - fy) < 1e-5 * (1 + Math.abs(fy)), `gy σ=${sigma} (${x},${y})`);
+    }
+  }
+});
+
+test("score stays finite far from every mode (log-sum-exp)", () => {
+  const comps = perturb(mix, 0.1);
+  const [gx, gy] = score(comps, 400, -300);
+  assert.ok(Number.isFinite(gx) && Number.isFinite(gy));
+});
+
+test("p_σ integrates to one (grid quadrature)", () => {
+  const comps = perturb(mix, 0.5);
+  const h = 0.05;
+  let s = 0;
+  for (let x = -15; x <= 15; x += h) for (let y = -8; y <= 8; y += h) s += Math.exp(logDensity(comps, x, y));
+  assert.ok(Math.abs(s * h * h - 1) < 1e-3);
+});
+
+test("normCdf matches known values", () => {
+  assert.ok(Math.abs(normCdf(0) - 0.5) < 1e-7);
+  assert.ok(Math.abs(normCdf(1.959963985) - 0.975) < 1e-6);
+  assert.ok(Math.abs(normCdf(-1) - 0.158655254) < 1e-6);
+});
+
+test("exact right fraction agrees with Monte Carlo draws from p_σ", () => {
+  const comps = perturb(twoModeMixture({ sep: 2, std: 1, wRight: 0.7 }), 1);
+  const rng = new RNG(7);
+  const n = 200000;
+  let right = 0;
+  for (let i = 0; i < n; i++) {
+    const c = rng.uniform() < comps[0].w ? comps[0] : comps[1];
+    if (c.mx + Math.sqrt(c.v) * rng.normal() > 0) right++;
+  }
+  assert.ok(Math.abs(right / n - rightFraction(comps)) < 0.005);
+});
+
+test("marginal of the horizontal coordinate integrates to one", () => {
+  const comps = perturb(mix, 2);
+  let s = 0;
+  const h = 0.01;
+  for (let x = -40; x <= 40; x += h) s += marginalX(comps, x) * h;
+  assert.ok(Math.abs(s - 1) < 1e-6);
+});
+
+test("unadjusted Langevin on a Gaussian has variance v / (1 − η/(2v))", () => {
+  // single component of variance v = 1, step η = 0.5 → stationary variance 4/3
+  const g = [{ w: 1, mx: 0, my: 0, s2: 1 }];
+  const eta = 0.5;
+  const plan = [{ sigma: 0, eta, steps: 400 }];
+  const init = initialParticles("gaussian", 20000, 3, g);
+  const run = new LangevinRun({ mix: g, plan, init, seed: 3 }).run();
+  let m2 = 0;
+  for (const x of run.xs) m2 += x * x;
+  const expected = 1 / (1 - eta / 2);
+  assert.ok(Math.abs(m2 / run.n - expected) < 0.05, `${m2 / run.n} vs ${expected}`);
+});
+
+test("both samplers use the same number of score evaluations and end at σ_1", () => {
+  const cfg = { sigmaMax: 10, sigmaMin: 0.5, L: 10, K: 100, delta: 0.05 };
+  const a = annealedPlan(cfg);
+  const f = fixedPlan(cfg);
+  const steps = (p) => p.reduce((s, q) => s + q.steps, 0);
+  assert.equal(steps(a), steps(f));
+  assert.ok(Math.abs(a.at(-1).sigma - 0.5) < 1e-12);
+  assert.ok(Math.abs(a.at(-1).eta - f[0].eta) < 1e-12);
+  assert.ok(Math.abs(a[0].sigma - 10) < 1e-12);
+});
+
+test("noise ladder is descending for both spacings", () => {
+  for (const kind of ["geometric", "linear"]) {
+    const l = noiseLadder(20, 1, 8, kind);
+    for (let i = 1; i < l.length; i++) assert.ok(l[i] < l[i - 1]);
+  }
+});
+
+test("headline result: annealed recovers the 0.2/0.8 weights, fixed does not", () => {
+  const cfg = { sigmaMax: 10, sigmaMin: 0.5, L: 10, K: 100, delta: 0.05 };
+  const truth = rightFraction(perturb(mix, 0.5));
+  const init = initialParticles("uniform", 1000, 1, mix);
+  const fr = new LangevinRun({ mix, plan: fixedPlan(cfg), init, seed: 1 }).run().fractionRight();
+  const an = new LangevinRun({ mix, plan: annealedPlan(cfg), init, seed: 1 }).run().fractionRight();
+  assert.ok(Math.abs(an - truth) < 0.05, `annealed ${an}`);
+  assert.ok(Math.abs(fr - truth) > 0.2, `fixed ${fr}`);
+});
