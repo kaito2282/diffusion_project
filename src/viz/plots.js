@@ -69,8 +69,11 @@ function legendRow(ctx, items, xAnchor, y, align = "right") {
  * Histogram of the horizontal coordinate (as a density, so it is comparable
  * to the analytic marginals), plus curves [{ f, color, dash, label }].
  * With legend = true the curve labels are drawn in a row above the plot.
+ * ymax fixes the top of the vertical scale. Without it the top follows the
+ * tallest bar and curve, so it changes every frame while the particles move.
+ * A bar taller than a fixed top is cut there and gets a solid cap.
  */
-export function histogram(ctx, w, h, xs, { color, lo = -14, hi = 14, bins = 56, curves = [], legend = false }) {
+export function histogram(ctx, w, h, xs, { color, lo = -14, hi = 14, bins = 56, curves = [], legend = false, ymax = null }) {
   const F = frame(ctx, w, h);
   if (legend) F.y0 += 12; // keep the legend row clear of the bars and curves
   const width = (hi - lo) / bins;
@@ -86,25 +89,29 @@ export function histogram(ctx, w, h, xs, { color, lo = -14, hi = 14, bins = 56, 
   const grid = [];
   for (let i = 0; i <= 240; i++) grid.push(lo + ((hi - lo) * i) / 240);
   const curveVals = curves.map((c) => grid.map(c.f));
-  const fitted = curveVals.filter((_, k) => curves[k].fit !== false).flat();
-  const ymax = 1.1 * Math.max(1e-6, ...dens, ...fitted);
+  const top = ymax ?? 1.1 * Math.max(1e-6, ...dens, ...curveVals.flat());
   const X = (x) => F.x0 + ((x - lo) / (hi - lo)) * (F.x1 - F.x0);
-  const Y = (y) => F.y1 - (y / ymax) * (F.y1 - F.y0);
+  const Y = (y) => F.y1 - (y / top) * (F.y1 - F.y0);
 
   ctx.save();
   ctx.fillStyle = color;
-  ctx.globalAlpha = 0.45;
   for (let b = 0; b < bins; b++) {
     if (!dens[b]) continue;
     const xa = X(lo + b * width);
-    const xb = X(lo + (b + 1) * width);
-    ctx.fillRect(xa, Y(dens[b]), xb - xa - 0.5, F.y1 - Y(dens[b]));
+    const bw = X(lo + (b + 1) * width) - xa - 0.5;
+    const ya = Math.max(F.y0, Y(dens[b]));
+    ctx.globalAlpha = 0.45;
+    ctx.fillRect(xa, ya, bw, F.y1 - ya);
+    if (Y(dens[b]) < F.y0) {
+      ctx.globalAlpha = 1;
+      ctx.fillRect(xa, F.y0, bw, 2); // the cap of a cut bar
+    }
   }
   ctx.globalAlpha = 1;
   ctx.save();
   ctx.beginPath();
   ctx.rect(F.x0, F.y0 - 2, F.x1 - F.x0, F.y1 - F.y0 + 2);
-  ctx.clip(); // curves with fit: false may be taller than the plot
+  ctx.clip(); // a curve may be taller than a fixed top
   curves.forEach((c, k) => {
     ctx.strokeStyle = c.color;
     ctx.lineWidth = c.width || 1.5;

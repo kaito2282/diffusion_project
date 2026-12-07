@@ -124,18 +124,26 @@ export function draw() {
     means: [mix[0].mx, mix[1].mx],
   });
 
-  // histogram of all particles against p_σ and p_data
+  // histogram of all particles against p_σ and p_data. Its vertical scale is set
+  // by σ and the target, not by this frame's bars, so the curves stand still
+  // while the bars move. The top is the tallest bar expected if every particle
+  // sat in one mode (the peak of N(·, s² + σ²)), plus 2.5 standard deviations
+  // of counting noise, plus 10%. p_data plays no part in it: at large σ its
+  // narrow peaks would flatten everything else, so they are cut at the top.
   const data = perturb(mix, 0);
+  const bins = 64;
+  const peak = 1 / Math.sqrt(2 * Math.PI * Math.min(...comps.map((c) => c.v)));
+  const noise = Math.sqrt(peak / (N * ((view.xmax - view.xmin) / bins)));
   const hc = fitCanvas($("single-hist"));
   histogram(hc.ctx, hc.w, hc.h, sim.xs, {
     color: COLORS.fixed,
     lo: view.xmin,
     hi: view.xmax,
-    bins: 64,
+    bins,
+    ymax: 1.1 * (peak + 2.5 * noise),
     legend: true,
     curves: [
-      // p_data does not set the scale: at large σ its peaks would flatten everything else
-      { f: (x) => marginalX(data, x), color: COLORS.truth, label: "p_data (the goal)", fit: false },
+      { f: (x) => marginalX(data, x), color: COLORS.truth, label: "p_data (the goal)" },
       { f: (x) => marginalX(comps, x), color: COLORS.level, dash: [5, 4], label: "p_σ (where this level leads)" },
     ],
   });
