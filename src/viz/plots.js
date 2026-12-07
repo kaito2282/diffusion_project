@@ -320,6 +320,8 @@ export function splitChart(ctx, w, h, { mix, sHi = 20, sLo = 0.3, sTop = 10, sEn
   };
   const two = (f) => f.toFixed(2);
   const nats = (b) => (b < 9.95 ? b.toFixed(1) : b.toFixed(0));
+  // for "below X": the first tenth (whole nat from 10 on) strictly above b, so the claim holds
+  const natsAbove = (b) => (b < 9.9 ? ((Math.floor(b * 10 + 1e-9) + 1) / 10).toFixed(1) : String(Math.floor(b) + 1));
   ctx.save();
 
   // ---- the two zones ----------------------------------------------------
@@ -335,20 +337,22 @@ export function splitChart(ctx, w, h, { mix, sHi = 20, sLo = 0.3, sTop = 10, sEn
     const room1 = xz - x0 - 12;
     const room2 = x1 - xz - 12;
     const moves = zs < sTop ? `${two(top.frac)} → ${two(z.frac)}` : "";
-    const low = Math.max(end.barrier, z.barrier);
+    // The barrier only grows as σ falls, so its value at the end of the run is
+    // the largest the run meets; "one peak" is said only when it is exactly 0.
     const shut = end.barrier >= 4
       ? [`barrier rises to ${nats(end.barrier)} nats: crossing becomes rare, but ≤ ${SETTLED} is left to move`,
         `barrier rises to ${nats(end.barrier)} nats: crossing becomes rare`, `barrier rises to ${nats(end.barrier)} nats`]
-      : low < 0.05
-        ? ["p_σ keeps a single peak: no barrier, crossing never dies out here", "single peak: no barrier"]
-        : [`barrier stays below ${nats(low)} nats: crossing never dies out here`, `barrier stays below ${nats(low)} nats`];
+      : end.barrier === 0
+        ? [`p_σ keeps one peak down to σ = ${sEnd}: no barrier, crossing never dies out`, `one peak down to σ = ${sEnd}: no barrier`]
+        : [`barrier stays below ${natsAbove(end.barrier)} nats down to σ = ${sEnd}: crossing never dies out`,
+          `barrier below ${natsAbove(end.barrier)} nats down to σ = ${sEnd}`];
     if (Math.min(room1, room2) >= 250) {
       fitText(ctx, moves ? [`① the split still moves: ${moves}`, `① still moving: ${moves}`] : "① the split still moves",
         (x0 + xz) / 2, 20, room1, 12.5, 700, COLORS.truth);
-      fitText(ctx, z.barrier < 0.05
+      fitText(ctx, z.barrier === 0
         ? ["no barrier yet (p_σ has one peak): particles cross freely and follow it", "no barrier yet: crossing is free"]
-        : [`barrier below ${nats(z.barrier)} nats: particles cross easily and follow it`,
-          `barrier below ${nats(z.barrier)} nats: crossing is easy`],
+        : [`barrier below ${natsAbove(z.barrier)} nats: particles cross easily and follow it`,
+          `barrier below ${natsAbove(z.barrier)} nats: crossing is easy`],
         (x0 + xz) / 2, 37, room1, 11.5, 400, "#475569");
       fitText(ctx, [`② the split barely moves: ${two(z.frac)} → ${two(goal)}`, `② barely moves: ${two(z.frac)} → ${two(goal)}`],
         (xz + x1) / 2, 20, room2, 12.5, 700, COLORS.truth);
@@ -715,7 +719,7 @@ export function slicePlot(ctx, w, h, comps, valley, lo = -16, hi = 16) {
   }
   const BOLD = "600 12px system-ui, sans-serif";
   const right = v
-    ? `barrier ≈ ${barrier.toFixed(1)} nats: the climb out of the lighter mode (bracket)`
+    ? `barrier ≈ ${barrier.toFixed(barrier < 0.095 ? 2 : 1)} nats: the climb out of the lighter mode (bracket)`
     : "one peak, no valley: barrier 0";
   const rb = textBox(ctx, right, F.x1 - 2, 13, "right", BOLD);
   const title = "log p_σ(x₁, 0) along the axis through both modes";

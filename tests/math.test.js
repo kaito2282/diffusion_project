@@ -162,6 +162,17 @@ test("barrier is 0 while p_σ has one peak, then grows as σ shrinks; the split 
     assert.ok(Math.abs(0.8 - rightFraction(comps) - 0.6 * normCdf(-z)) < 1e-12, `split σ=${sigma}`);
     if (sigma <= 2) assert.ok(Math.abs(barrierHeight(comps) - ((z * z) / 2 - Math.log(4))) < 0.1, `barrier σ=${sigma}`);
   }
+  // the §3 labels bound a zone's barrier by its value at the zone's small-σ end ("below 1.0 nats"):
+  // that needs the barrier never to fall as σ falls, for targets across the slider ranges
+  for (const sep of [2, 4, 10, 16]) for (const std of [0.3, 1, 2]) for (const wRight of [0.05, 0.2, 0.5, 0.95]) {
+    const m = twoModeMixture({ sep, std, wRight });
+    let last = 0;
+    for (let i = 0; i <= 60; i++) {
+      const b = barrierHeight(perturb(m, 20 * Math.pow(0.3 / 20, i / 60)));
+      assert.ok(b >= last - 1e-12, `sep=${sep} std=${std} π=${wRight} grid step ${i}`);
+      last = b;
+    }
+  }
 });
 
 test("barrier ≈ z²/2 − ½|log(π_R/π_L)| − log 2 for other weights too (log 4 for 0.2/0.8)", () => {

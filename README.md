@@ -21,7 +21,7 @@ The page tells this as one story, one step per section:
    between the weights come out right but each mode is about twice too wide. No single level gets both the split
    and the shape.
 3. **Why annealing works** — as $\sigma$ decreases, two things change, one after the other. First the split of
-   $p_\sigma$ moves (0.61 → 0.79 between $\sigma = 10$ and $\approx 2$) while the barrier is still low, so particles
+   $p_\sigma$ moves (0.61 → 0.79 between $\sigma = 10$ and $\approx 2.1$) while the barrier is still low, so particles
    can follow it; then the barrier rises to 8.6 nats, but only 0.01 of the split is left to move, so almost nothing
    needs to cross. Lowering $\sigma$ slowly lets the particles track the split; jumping (a quench) freezes it near
    0.61 (0.62 measured). You can try both with a slider ("you are the noise scheduler").
@@ -163,12 +163,15 @@ Key details:
 - **The §3 chart** is computed, not fitted: split and barrier of $p_\sigma$ on a log grid of $\sigma$. The line
   between the two phases is the largest $\sigma$ at which the exact split is within 0.01 of $p_{\text{data}}$'s
   ($\sigma \approx 2.1$ by default, where the split is 0.790 and the barrier 1.0 nats); the labels are recomputed
-  when the target changes. The barrier is 0 wherever $p_\sigma$ has a single peak.
+  when the target changes. The barrier is 0 wherever $p_\sigma$ has a single peak. A label that bounds the barrier
+  ("below 1.0 nats") rounds up, so it holds for every $\sigma$ in its zone (the barrier only grows as $\sigma$
+  falls).
 - **Tests** (`npm test`, Node ≥ 18): score vs. finite differences of $\log p_\sigma$; $p_\sigma$ and its marginal
   integrate to 1; exact right fraction vs. Monte Carlo; posteriors and the $r_R=\tfrac12$ line; noiseless
   Langevin converges to the peak on its side of the valley; Langevin on a Gaussian reproduces the biased stationary
   variance $v/(1-\eta/(2v))$; equal budgets and matching final level of both plans; the barrier is 0 while $p_\sigma$
-  has one peak and grows along the ladder as the split approaches the weights; the barrier formula
+  has one peak and grows along the ladder as the split approaches the weights, and never falls as $\sigma$ falls
+  (48 targets across the slider ranges, which the §3 labels rely on); the barrier formula
   $z^2/2-\tfrac12|\log(\pi_R/\pi_L)|-\log 2$ for four weights; the headline result; slow descent vs.
   quench in the §3 sandbox; the fixed histogram top of §2 and §4 (above $p_\sigma$ everywhere, and rarely below the
   tallest bar even with every particle in one mode).
