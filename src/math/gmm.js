@@ -142,28 +142,44 @@ export function marginalX(comps, x) {
 }
 
 /**
- * Height of the density barrier between the two modes along the horizontal
- * axis: log p_σ at the higher mode minus log p_σ at the lowest point between
- * the means. Large values mean Langevin rarely crosses (escape time grows
- * roughly like exp(barrier)).
+ * The valley between the two modes along the horizontal axis (y = 0).
+ * Returns { barrier, peaks: [{ x, l }], valley: { x, l } | null }, l = log p_σ.
+ *
+ * barrier = log p_σ at the LOWER of the two peaks minus log p_σ at the valley:
+ * the climb out of the lighter mode. That is the climb that moves the split
+ * toward the heavier mode, which is the direction every sampler on the page has
+ * to go (from the light 0.2 mode to the heavy 0.8 one); the heavier mode's own
+ * well is deeper by about |log(π_R/π_L)|. Langevin needs a time that grows
+ * roughly like exp(barrier) to make the climb (Kramers).
+ *
+ * When p_σ has a single peak there is no valley and the barrier is 0. Every
+ * peak and valley lies between the outermost means: outside them every
+ * component, and so p_σ, falls off monotonically.
  */
-export function barrierHeight(comps) {
+export function valleyOf(comps, n = 600) {
   const xs = comps.map((c) => c.mx);
   const lo = Math.min(...xs);
   const hi = Math.max(...xs);
-  let peak = -Infinity;
-  let valley = Infinity;
-  const n = 400;
-  // the peak may sit slightly off the mean once components overlap
+  const X = (i) => lo + ((hi - lo) * i) / n;
+  const l = [];
+  for (let i = 0; i <= n; i++) l.push(logDensity(comps, X(i), 0));
+  const peaks = [];
   for (let i = 0; i <= n; i++) {
-    const x = lo - 2 + ((hi - lo + 4) * i) / n;
-    const l = logDensity(comps, x, 0);
-    if (l > peak) peak = l;
+    if ((i === 0 || l[i] >= l[i - 1]) && (i === n || l[i] > l[i + 1])) peaks.push(i);
   }
-  for (let i = 0; i <= n; i++) {
-    const x = lo + ((hi - lo) * i) / n;
-    const l = logDensity(comps, x, 0);
-    if (l < valley) valley = l;
-  }
-  return Math.max(0, peak - valley);
+  if (peaks.length < 2) return { barrier: 0, peaks: peaks.map((i) => ({ x: X(i), l: l[i] })), valley: null };
+  const a = peaks[0];
+  const b = peaks[peaks.length - 1];
+  let v = a;
+  for (let i = a; i <= b; i++) if (l[i] < l[v]) v = i;
+  return {
+    barrier: Math.max(0, Math.min(l[a], l[b]) - l[v]),
+    peaks: [{ x: X(a), l: l[a] }, { x: X(b), l: l[b] }],
+    valley: { x: X(v), l: l[v] },
+  };
+}
+
+/** The barrier of valleyOf(): the climb out of the lighter mode, in nats; 0 with one peak. */
+export function barrierHeight(comps) {
+  return valleyOf(comps).barrier;
 }

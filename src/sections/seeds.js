@@ -24,7 +24,7 @@ async function run() {
     const init = initialParticles(state.init, state.n, s, mix);
     for (const key of ["fixed", "annealed"]) {
       const r = new LangevinRun({ mix, plan: p[key], init, seed: s }).run();
-      res[key].push(r.fractionRight());
+      res[key].push(r.diverged ? NaN : r.fractionRight()); // a run that blew up has no fraction
       if (r.diverged) res.diverged[key]++;
     }
     if (my !== token) return; // settings changed mid-run

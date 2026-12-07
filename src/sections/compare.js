@@ -6,11 +6,12 @@
 import { state, set } from "../ui/state.js";
 import { perturb, rightFraction, marginalX } from "../math/gmm.js";
 import { initialParticles, LangevinRun, worstStepRatio } from "../samplers/langevin.js";
-import { COLORS, View, fitCanvas, drawHeatmap, drawParticles, drawAxesOverlay, label, halfWidthFor } from "../viz/canvas.js";
-import { histogram, lineChart, ladderPlot, ladderBar } from "../viz/plots.js";
+import { COLORS, View, fitCanvas, drawHeatmap, drawParticles, drawAxesOverlay, label, halfWidthFor, outsideNote } from "../viz/canvas.js";
+import { histogram, histogramTop, lineChart, ladderPlot, ladderBar } from "../viz/plots.js";
 import { BASE, PRESETS, describePatch } from "../presets.js";
 import { $, mixture, plans } from "./common.js";
 
+const BINS = 56;
 let sim = null;
 const anim = { playing: false, finishing: false };
 const views = { fixed: new View(), annealed: new View() };
@@ -36,6 +37,10 @@ export function rebuild() {
     mix, plans: p, runs, T, stairs, vlines,
     sigma1: perturb(mix, state.sigmaMin),
     truth: rightFraction(perturb(mix, state.sigmaMin)),
+    // one vertical scale for both histograms for the whole run, set by the
+    // final level σ_1: the curves stand still and the two sides compare directly
+    histTop: histogramTop(perturb(mix, state.sigmaMin), state.n,
+      (2 * halfWidthFor(state.sep, state.std, state.sigmaMin)) / BINS),
   };
   updateSchedulePanel();
   draw();
@@ -43,7 +48,7 @@ export function rebuild() {
 
 function updateSchedulePanel() {
   const { annealed, fixed } = sim.plans;
-  $("budget").innerHTML = `budget L·K = <b>${state.L * state.K}</b> score evaluations per particle, each`;
+  $("budget").innerHTML = `budget L·K = <b>${state.L * state.K}</b> steps per particle, each`;
   for (const el of document.querySelectorAll(".goal-val")) el.textContent = sim.truth.toFixed(3);
   const r = Math.max(worstStepRatio(sim.mix, annealed), worstStepRatio(sim.mix, fixed));
   const el = $("stability");
@@ -67,7 +72,9 @@ function drawSide(key) {
   const color = COLORS[key];
   const cur = run.current;
 
-  $(`big-${key}`).textContent = run.diverged ? "diverged" : run.fractionRight().toFixed(3);
+  const big = $(`big-${key}`);
+  big.textContent = run.diverged ? "diverged" : run.fractionRight().toFixed(3);
+  big.classList.toggle("diverged", run.diverged);
 
   const bar = fitCanvas($(`bar-${key}`));
   ladderBar(bar.ctx, bar.w, bar.h, { plan: run.plan, level: run.level, inLevel: run.inLevel, done: run.done, color });
@@ -82,7 +89,7 @@ function drawSide(key) {
   drawHeatmap(ctx, view, run.comps);
   const outside = drawParticles(ctx, view, run.xs, run.ys, color);
   drawAxesOverlay(ctx, view); // labels on top of the particles
-  if (outside) label(ctx, `${outside} particles outside the view`, w - 6, 14, "right");
+  if (outside) label(ctx, outsideNote(outside), w - 6, 14, "right");
 
   const hc = fitCanvas($(`hist-${key}`));
   const curves = [{ f: (x) => marginalX(sim.sigma1, x), color: COLORS.truth, label: "exact p_σ₁" }];
@@ -90,21 +97,26 @@ function drawSide(key) {
     const comps = run.comps;
     curves.push({ f: (x) => marginalX(comps, x), color: COLORS.level, dash: [5, 4], label: "exact, current level" });
   }
-  histogram(hc.ctx, hc.w, hc.h, run.xs, { color, curves, lo: view.xmin, hi: view.xmax, legend: true });
+  histogram(hc.ctx, hc.w, hc.h, run.xs, { color, curves, lo: view.xmin, hi: view.xmax, bins: BINS, ymax: sim.histTop, legend: true });
 }
 
 function drawFraction() {
   const { ctx, w, h } = fitCanvas($("frac"));
   lineChart(ctx, w, h, {
     T: sim.T,
-    series: [
-      { data: sim.runs.fixed.history, color: COLORS.fixed },
-      { data: sim.runs.annealed.history, color: COLORS.annealed },
-    ],
+    series: ["fixed", "annealed"].map((key) => {
+      const run = sim.runs[key];
+      // a run that blew up stops; its line ends in a cross
+      return { data: run.history, color: COLORS[key], end: run.diverged ? `diverged at step ${run.t}` : null };
+    }),
     hlines: [{ y: sim.truth, color: COLORS.truth, label: `goal ${sim.truth.toFixed(3)}` }],
-    stairs: state.L > 1 ? [{ data: sim.stairs, color: COLORS.annealed }] : [],
+    // the band is the exact split of the level the annealed run is at; a diverged run is at no level after it stopped
+    stairs: state.L > 1
+      ? [{ data: sim.runs.annealed.diverged ? sim.stairs.slice(0, sim.runs.annealed.t + 1) : sim.stairs, color: COLORS.annealed }]
+      : [],
     vlines: sim.vlines,
   });
+  $("legend-band").hidden = state.L <= 1; // one level: no band to explain
 }
 
 /** The ladder thumbnails at the end of §3. */
@@ -142,7 +154,7 @@ function loop() {
 }
 
 function play(finishing = false) {
-  if (sim.runs.annealed.done && sim.runs.fixed.done) rebuild();
+  if (sim.runs.annealed.over && sim.runs.fixed.over) rebuild();
   anim.finishing = finishing;
   if (anim.playing) return; // already looping; only the mode changed
   anim.playing = true;

@@ -172,7 +172,10 @@ export function drawAxesOverlay(ctx, view) {
     ctx.moveTo(view.px(x), view.h);
     ctx.lineTo(view.px(x), view.h - 5);
     ctx.stroke();
-    label(ctx, String(Math.round(x)), view.px(x), view.h - 8, "center");
+    // a number whose box would be cut by the edge is left out, not cut ("−40" read as "40")
+    const s = String(Math.round(x));
+    const half = ctx.measureText(s).width / 2 + 3;
+    if (view.px(x) - half >= 0 && view.px(x) + half <= view.w) label(ctx, s, view.px(x), view.h - 8, "center");
   }
   label(ctx, "x₁ = 0", view.px(0) + 4, 13, "left");
   if (view.zoom > 1.01) label(ctx, `zoomed out ×${view.zoom.toFixed(1)}`, 6, 13, "left", "#1d4ed8");
@@ -264,7 +267,16 @@ export function drawBoundary(ctx, view, comps) {
   ctx.lineTo(view.px(xs), view.h - 18);
   ctx.stroke();
   ctx.restore();
-  label(ctx, `r_R = ½ at x₁ = ${xs.toFixed(2)}`, view.px(xs) + 5, view.h - 24, "left", COLORS.burst);
+  // right of the line, or left of it when that would run off the canvas
+  const s = `r_R = ½ at x₁ = ${xs.toFixed(2)}`;
+  ctx.font = "11px system-ui, sans-serif";
+  const fits = view.px(xs) + 5 + ctx.measureText(s).width + 3 <= view.w;
+  label(ctx, s, view.px(xs) + (fits ? 5 : -5), view.h - 24, fits ? "left" : "right", COLORS.burst);
+}
+
+/** "1 particle outside the view", "12 particles outside the view". */
+export function outsideNote(n) {
+  return `${n} particle${n === 1 ? "" : "s"} outside the view`;
 }
 
 /** Particles as small dots; returns how many fell outside the window. */

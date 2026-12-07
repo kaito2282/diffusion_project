@@ -1,13 +1,15 @@
 // §2 — Langevin at one noise level: 400 particles, 8 of them highlighted with
 // their paths and their x₁ over time. Shows the dilemma: at small σ the
-// particles cannot cross; at large σ they cross freely but sample a blurred p_σ.
+// particles almost never cross; at large σ they cross freely but sample a
+// blurred p_σ. Each look at one σ runs for BUDGET steps and then pauses, the
+// budget of the table on the page; ▶ Keep going lifts it.
 
 import { state, set } from "../ui/state.js";
 import { RNG } from "../math/rng.js";
 import { perturb, rightFraction, marginalX, barrierHeight } from "../math/gmm.js";
 import { langevinStep, safeStep, fractionRight } from "../samplers/langevin.js";
-import { COLORS, View, fitCanvas, drawHeatmap, drawParticles, drawAxesOverlay, label, halfWidthFor } from "../viz/canvas.js";
-import { histogram, traceChart } from "../viz/plots.js";
+import { COLORS, View, fitCanvas, drawHeatmap, drawParticles, drawAxesOverlay, label, halfWidthFor, outsideNote } from "../viz/canvas.js";
+import { histogram, histogramTop, traceChart } from "../viz/plots.js";
 import { $, mixture, eventToWorld, Animator } from "./common.js";
 
 const N = 400;
@@ -16,6 +18,7 @@ const HL_COLORS = ["#2563eb", "#059669", "#c026d3", "#ca8a04", "#0891b2", "#dc26
 const TRAIL = 30; // steps of path shown on the plane
 const WINDOW = 2000; // steps shown in the trace chart
 const STEPS_PER_FRAME = 4;
+const BUDGET = 2000; // steps per look at one σ
 
 const view = new View();
 const sim = { seed: 0 };
@@ -48,11 +51,21 @@ export function reset(at = null) {
   sim.band = state.sep / 4;
   sim.side = Int8Array.from(sim.xs, (x) => (x > sim.band ? 1 : x < -sim.band ? -1 : 0));
   sim.t = 0;
-  sim.since = 0;
-  sim.crossings = 0;
   sim.trails = Array.from({ length: HL }, (_, k) => [[sim.xs[k], sim.ys[k]]]);
   sim.traces = Array.from({ length: HL }, (_, k) => [[0, sim.xs[k]]]);
   sim.marks = Array.from({ length: HL }, () => []);
+  sim.looks = [];
+  newLook();
+}
+
+/** Start a new look (new σ, noise switch, reset): restart the crossing count and run BUDGET more steps. */
+export function newLook() {
+  sim.since = sim.t;
+  sim.crossings = 0;
+  sim.stopAt = sim.t + BUDGET;
+  // the spread of p_σ in each look still in the trace window sets its vertical range
+  sim.looks.push({ t: sim.t, spread: Math.sqrt(state.std ** 2 + state.sigmaTraj ** 2) });
+  if (anim) anim.play();
   draw();
 }
 
@@ -111,36 +124,35 @@ export function draw() {
     ctx.restore();
   }
   drawAxesOverlay(ctx, view);
-  if (outside) label(ctx, `${outside} particles outside the view`, w - 6, 14, "right");
+  if (outside) label(ctx, outsideNote(outside), w - 6, 14, "right");
 
   // x₁ over time for the highlighted particles
   const tc = fitCanvas($("single-trace"));
+  const t0 = Math.max(0, sim.t - WINDOW);
+  while (sim.looks.length > 1 && sim.looks[1].t <= t0) sim.looks.shift(); // looks that left the window
   traceChart(tc.ctx, tc.w, tc.h, {
     traces: sim.traces,
     marks: sim.marks,
     colors: HL_COLORS,
-    t0: Math.max(0, sim.t - WINDOW),
+    t0,
     t1: Math.max(WINDOW, sim.t),
     means: [mix[0].mx, mix[1].mx],
+    spread: Math.max(...sim.looks.map((lk) => lk.spread)),
   });
 
-  // histogram of all particles against p_σ and p_data. Its vertical scale is set
-  // by σ and the target, not by this frame's bars, so the curves stand still
-  // while the bars move. The top is the tallest bar expected if every particle
-  // sat in one mode (the peak of N(·, s² + σ²)), plus 2.5 standard deviations
-  // of counting noise, plus 10%. p_data plays no part in it: at large σ its
-  // narrow peaks would flatten everything else, so they are cut at the top.
+  // histogram of all particles against p_σ and p_data, on a vertical scale set
+  // by σ and the target (histogramTop), not by this frame's bars. p_data plays
+  // no part in it: at large σ its narrow peaks would flatten everything else,
+  // so they are cut at the top.
   const data = perturb(mix, 0);
   const bins = 64;
-  const peak = 1 / Math.sqrt(2 * Math.PI * Math.min(...comps.map((c) => c.v)));
-  const noise = Math.sqrt(peak / (N * ((view.xmax - view.xmin) / bins)));
   const hc = fitCanvas($("single-hist"));
   histogram(hc.ctx, hc.w, hc.h, sim.xs, {
     color: COLORS.fixed,
     lo: view.xmin,
     hi: view.xmax,
     bins,
-    ymax: 1.1 * (peak + 2.5 * noise),
+    ymax: histogramTop(comps, N, (view.xmax - view.xmin) / bins),
     legend: true,
     curves: [
       { f: (x) => marginalX(data, x), color: COLORS.truth, label: "p_data (the goal)" },
@@ -156,24 +168,30 @@ export function draw() {
   const perParticle = sim.crossings / N;
   $("single-cross").textContent = perParticle < 10 ? perParticle.toFixed(2) : perParticle.toFixed(0);
   $("single-cross-note").textContent = `crossings per particle in the last ${sim.t - sim.since} steps`;
-}
-
-/** σ moved: keep the particles, restart the crossing count for the new level. */
-export function onSigma() {
-  sim.crossings = 0;
-  sim.since = sim.t;
-  draw();
+  const look = (sim.t - sim.since).toLocaleString("en-US");
+  const budget = BUDGET.toLocaleString("en-US");
+  $("single-status").textContent = sim.stopAt === Infinity
+    ? `${look} steps at this σ, past the ${budget}-step budget.`
+    : sim.t >= sim.stopAt
+      ? `Paused at ${budget} steps, the budget of the table below. ▶ Keep going for more.`
+      : `Step ${look} of ${budget} at this σ.`;
 }
 
 export function init() {
   anim = new Animator($("single-plane").closest(".panel"), () => {
-    for (let i = 0; i < STEPS_PER_FRAME; i++) step();
+    for (let i = 0; i < STEPS_PER_FRAME && sim.t < sim.stopAt; i++) step();
     draw();
+    return sim.t < sim.stopAt; // false pauses at the end of the look
   }, {
     autoplay: true,
-    onState: (on) => ($("single-play").textContent = on ? "❚❚ Pause" : "▶ Play"),
+    onState: (on) => {
+      $("single-play").textContent = on ? "❚❚ Pause" : sim.t >= sim.stopAt ? "▶ Keep going" : "▶ Play";
+    },
   });
-  $("single-play").addEventListener("click", () => anim.toggle());
+  $("single-play").addEventListener("click", () => {
+    if (!anim.playing && sim.t >= sim.stopAt) sim.stopAt = Infinity; // past the budget, on request
+    anim.toggle();
+  });
   $("single-reset").addEventListener("click", () => reset());
   for (const b of document.querySelectorAll("[data-sigma-traj]")) {
     b.addEventListener("click", () => set({ sigmaTraj: Number(b.dataset.sigmaTraj) }));

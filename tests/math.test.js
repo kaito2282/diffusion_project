@@ -122,7 +122,7 @@ test("posteriors sum to one and r_R = ½ exactly on the boundary line", () => {
   }
 });
 
-test("without the noise term, Langevin is gradient ascent: it stops at the nearest center", () => {
+test("without the noise term, Langevin is gradient ascent: it stops at the peak on its side of the valley", () => {
   const comps = perturb(mix, 0.5);
   const xs = Float64Array.from([-2, -7, 1, 8]);
   const ys = Float64Array.from([1, -2, 0.5, 3]);
@@ -139,35 +139,40 @@ test("the demo step size is a fixed fraction of the narrowest variance at each �
   }
 });
 
-test("barrier grows as σ shrinks while the split approaches the weights (§3 chart)", () => {
+test("barrier is 0 while p_σ has one peak, then grows as σ shrinks; the split approaches the weights (§3 chart)", () => {
+  // the default target has a second peak, and a valley, only below σ ≈ 3.20
+  for (const sigma of [20, 10, 5, 3.3]) assert.equal(barrierHeight(perturb(mix, sigma)), 0, `σ=${sigma}`);
+  assert.ok(barrierHeight(perturb(mix, 3.1)) > 0);
   let prev = { b: -1, f: 0 };
   for (const sigma of noiseLadder(10, 0.5, 10)) {
     const comps = perturb(mix, sigma);
     const b = barrierHeight(comps);
     const f = rightFraction(comps);
-    assert.ok(b > prev.b && f > prev.f - 1e-12, `σ=${sigma}`);
+    assert.ok((b > prev.b || (b === 0 && prev.b === 0)) && f > prev.f - 1e-12, `σ=${sigma}`);
     prev = { b, f };
   }
   // the split is essentially final while crossing is still easy
   const at19 = perturb(mix, 1.89);
-  assert.ok(Math.abs(rightFraction(at19) - 0.8) < 0.01 && barrierHeight(at19) < 3);
-  // why: with z = (d/2)/√(s²+σ²), split error = (π_R − π_L) Φ(−z) exactly, barrier ≈ z²/2
-  for (const sigma of [0.5, 1, 1.89, 3, 10]) {
+  assert.ok(Math.abs(rightFraction(at19) - 0.8) < 0.01 && barrierHeight(at19) < 1.5);
+  // why: with z = (d/2)/√(s²+σ²), split error = (π_R − π_L) Φ(−z) exactly, and once the
+  // modes have separated the barrier is z²/2 − log 4
+  for (const sigma of [0.5, 1, 1.5, 1.89, 2, 3, 10]) {
     const comps = perturb(mix, sigma);
     const z = 5 / Math.sqrt(1 + sigma * sigma);
     assert.ok(Math.abs(0.8 - rightFraction(comps) - 0.6 * normCdf(-z)) < 1e-12, `split σ=${sigma}`);
-    if (sigma < 2) assert.ok(Math.abs(barrierHeight(comps) - (z * z) / 2) < 0.1, `barrier σ=${sigma}`);
+    if (sigma <= 2) assert.ok(Math.abs(barrierHeight(comps) - ((z * z) / 2 - Math.log(4))) < 0.1, `barrier σ=${sigma}`);
   }
 });
 
-test("barrier ≈ z²/2 + ½ log(π_R/π_L) − log 2 for other weights too (zero constant for 0.2/0.8)", () => {
-  // peak ≈ π_R, valley ≈ 2√(π_R π_L) e^{−z²/2} (both up to the same normalization);
-  // the valley's offset from x₁ = 0 adds (½ log(π_L/π_R))²/(2z²) ≤ 0.08 here
-  for (const wRight of [0.5, 0.8, 0.9]) {
+test("barrier ≈ z²/2 − ½|log(π_R/π_L)| − log 2 for other weights too (log 4 for 0.2/0.8)", () => {
+  // lower peak ≈ min(π_L, π_R), valley ≈ 2√(π_R π_L) e^{−z²/2} (both up to the same
+  // normalization); the valley's offset from x₁ = 0 adds (log(π_R/π_L))²/(8z²) ≤ 0.08 here.
+  // π = 0.2 puts the light mode on the right: the barrier does not care which side it is on.
+  for (const wRight of [0.5, 0.8, 0.9, 0.2]) {
     const m = twoModeMixture({ sep: 10, std: 1, wRight });
     for (const sigma of [0.5, 1, 1.5]) {
       const z = 5 / Math.sqrt(1 + sigma * sigma);
-      const pred = (z * z) / 2 + 0.5 * Math.log(wRight / (1 - wRight)) - Math.log(2);
+      const pred = (z * z) / 2 - 0.5 * Math.abs(Math.log(wRight / (1 - wRight))) - Math.log(2);
       assert.ok(Math.abs(barrierHeight(perturb(m, sigma)) - pred) < 0.12, `π=${wRight} σ=${sigma}`);
     }
   }
@@ -188,4 +193,33 @@ test("§3 sandbox: a slow descent follows the split, a quench freezes it", () =>
   const quench = mean((s) => run(s, 0));
   assert.ok(slow > 0.76, `slow ${slow}`);
   assert.ok(quench > 0.55 && quench < 0.68, `quench ${quench}`);
+});
+
+test("histogram top: every particle in one mode almost never yields a bar above it (§2, §4)", async () => {
+  // histogramTop lives with the drawing code, but it is plain arithmetic
+  const { histogramTop } = await import("../src/viz/plots.js");
+  const { halfWidthFor } = await import("../src/viz/canvas.js");
+  for (const [sigma, n] of [[0.5, 400], [2, 400], [10, 400], [0.5, 1000]]) {
+    const comps = perturb(mix, sigma);
+    const hw = halfWidthFor(10, 1, sigma);
+    const bins = 64;
+    const width = (2 * hw) / bins;
+    const top = histogramTop(comps, n, width);
+    // above the exact p_σ everywhere, so the dashed curve is never cut
+    for (let x = -hw; x <= hw; x += 0.05) assert.ok(marginalX(comps, x) < top);
+    // worst case for the bars: all n particles in one component
+    const rng = new RNG(7);
+    const sd = Math.sqrt(comps[1].v);
+    let over = 0;
+    const TRIALS = 300;
+    for (let k = 0; k < TRIALS; k++) {
+      const counts = new Float64Array(bins);
+      for (let i = 0; i < n; i++) {
+        const b = Math.floor((comps[1].mx + sd * rng.normal() + hw) / width);
+        if (b >= 0 && b < bins) counts[b]++;
+      }
+      if (Math.max(...counts) / (n * width) > top) over++;
+    }
+    assert.ok(over / TRIALS < 0.02, `σ = ${sigma}, n = ${n}: ${over} of ${TRIALS} draws exceed the top`);
+  }
 });

@@ -27,7 +27,7 @@ for (const { label, patch } of PRESETS) {
     const init = initialParticles(c.init, c.n, s, mix);
     for (const k of ["fixed", "annealed"]) {
       const r = new LangevinRun({ mix, plan: plans[k], init, seed: s }).run();
-      res[k].push(r.fractionRight());
+      res[k].push(r.diverged ? NaN : r.fractionRight()); // a run that blew up has no fraction
       if (r.diverged) div[k]++;
     }
   }

@@ -17,17 +17,17 @@ export const PRESETS = [
   {
     label: "All start on the left",
     patch: { init: "left" },
-    note: "Every particle starts in the light (0.2) mode. The fixed level never leaves it (≈ 0). Annealed: at the top levels the door is open and the particles redistribute.",
+    note: "Every particle starts in the light (0.2) mode. The fixed level almost never leaves it (under 1% on the right after 1000 steps). Annealed: at the top levels the door is open and the particles redistribute.",
   },
   {
     label: "10× budget",
     patch: { K: 1000 },
-    note: "Ten times more steps for both. The fixed level barely moves: the time to cross grows like e^barrier (≈ e^10 here), not like the number of steps.",
+    note: "Ten times more steps for both. The fixed level barely moves: the time to cross grows like e^barrier (e^8.6 here), not like the number of steps.",
   },
   {
     label: "σ_L too small",
     patch: { init: "left", sigmaMax: 1.5 },
-    note: "The ladder starts at σ_L = 1.5, already in the gray zone of the §3 chart, where the barrier is ≈ 4 nats. Every particle starts on the left and must cross a half-shut door, so annealing fixes the split only partly.",
+    note: "The ladder starts at σ_L = 1.5, already in the gray zone of the §3 chart, where the barrier is already 2.5 nats. Every particle starts on the left and must cross a half-shut door, so annealing fixes the split only partly.",
   },
   {
     label: "Too few levels",
@@ -47,7 +47,7 @@ export const PRESETS = [
   {
     label: "Close modes",
     patch: { sep: 4 },
-    note: "With d = 4 the barrier is under 2 nats: the door never closes, plain Langevin crosses often, and both samplers agree with the exact value.",
+    note: "With d = 4 the barrier at σ_1 = 0.5 is only 0.3 nats: the door never closes, plain Langevin crosses often, and both samplers agree with the exact value.",
   },
 ];
 

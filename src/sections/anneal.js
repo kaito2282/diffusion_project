@@ -9,7 +9,7 @@ import { state, set } from "../ui/state.js";
 import { RNG } from "../math/rng.js";
 import { perturb, rightFraction, barrierHeight } from "../math/gmm.js";
 import { langevinStep, safeStep, fractionRight, initialParticles } from "../samplers/langevin.js";
-import { COLORS, View, fitCanvas, drawHeatmap, drawParticles, drawAxesOverlay, label, halfWidthFor } from "../viz/canvas.js";
+import { COLORS, View, fitCanvas, drawHeatmap, drawParticles, drawAxesOverlay, label, halfWidthFor, outsideNote } from "../viz/canvas.js";
 import { splitChart } from "../viz/plots.js";
 import { $, mixture, Animator } from "./common.js";
 
@@ -17,7 +17,7 @@ const N = 500;
 const STEPS_PER_FRAME = 5;
 export const SIGMA_TOP = 10;
 export const SIGMA_END = 0.5;
-export const SLOW_STEPS = 1000; // a full slow anneal, σ 10 → 0.5, geometric
+export const SLOW_STEPS = 1000; // a slow anneal: from the current σ to 0.5, geometric, in this many steps
 const TRAIL_MAX = 6000;
 
 const view = new View();
@@ -48,8 +48,8 @@ function frame() {
   let sigma = state.sigmaAnneal;
   for (let i = 0; i < STEPS_PER_FRAME; i++) {
     if (sb.auto) {
-      sigma = Math.max(SIGMA_END, sigma * sb.auto.ratio);
-      if (sigma <= SIGMA_END) sb.auto = null;
+      sigma = --sb.auto.left > 0 ? sigma * sb.auto.ratio : SIGMA_END;
+      if (sb.auto.left <= 0) sb.auto = null;
     }
     langevinStep(perturb(mix, sigma), safeStep(mix, sigma), sb.xs, sb.ys, sb.rng);
     sb.t++;
@@ -83,7 +83,7 @@ export function draw() {
   drawHeatmap(ctx, view, comps);
   const outside = drawParticles(ctx, view, sb.xs, sb.ys, COLORS.annealed, 1.6);
   drawAxesOverlay(ctx, view);
-  if (outside) label(ctx, `${outside} particles outside the view`, w - 6, 14, "right");
+  if (outside) label(ctx, outsideNote(outside), w - 6, 14, "right");
 
   $("anneal-sigma").textContent = sigma.toPrecision(3);
   $("anneal-right").textContent = `${(100 * frac).toFixed(0)}%`;
@@ -112,8 +112,8 @@ export function init() {
     anim.play();
   });
   $("anneal-slow").addEventListener("click", () => {
-    // constant speed in log σ: the full 10 → 0.5 descent takes SLOW_STEPS steps
-    sb.auto = { ratio: Math.pow(SIGMA_END / SIGMA_TOP, 1 / SLOW_STEPS) };
+    // geometric in σ, from wherever the slider is to 0.5, in SLOW_STEPS steps
+    sb.auto = { ratio: Math.pow(SIGMA_END / state.sigmaAnneal, 1 / SLOW_STEPS), left: SLOW_STEPS };
     anim.play();
   });
   $("anneal-quench").addEventListener("click", () => {

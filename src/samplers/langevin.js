@@ -138,12 +138,18 @@ export class LangevinRun {
     return this.t >= this.totalSteps;
   }
 
+  /** Finished: all steps taken, or stopped early because it blew up. */
+  get over() {
+    return this.done || this.diverged;
+  }
+
   get current() {
     return this.plan[Math.min(this.level, this.plan.length - 1)];
   }
 
+  /** One step; false once the run is over. A run that blew up stops there: its particles mean nothing any more. */
   step() {
-    if (this.done) return false;
+    if (this.over) return false;
     const { eta } = this.plan[this.level];
     if (langevinStep(this.comps, eta, this.xs, this.ys, this.rng)) this.diverged = true;
     this.t++;

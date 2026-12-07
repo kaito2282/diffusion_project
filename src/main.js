@@ -23,8 +23,7 @@ onChange((keys) => {
   if (has(explorer.KEYS)) explorer.draw();
 
   if (has(TARGET) || keys.includes("trajInit")) single.reset();
-  else if (keys.includes("sigmaTraj")) single.onSigma();
-  else if (keys.includes("trajNoise")) single.draw();
+  else if (keys.includes("sigmaTraj") || keys.includes("trajNoise")) single.newLook();
 
   if (has(TARGET) || keys.includes("annealInit")) anneal.reset();
   else if (keys.includes("sigmaAnneal")) anneal.onSigma();

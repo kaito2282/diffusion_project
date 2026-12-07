@@ -25,7 +25,7 @@ for (const s of noiseLadder(10, 0.5, 10)) {
 // (2) one noise level, all particles start in the left (light) mode
 console.log("\n## (2) one level, N = 400 from the left mode, 2000 steps");
 console.log("| σ | exact p_σ | final right fraction | crossings per particle |\n|---|---|---|---|");
-for (const sigma of [0.5, 1, 2, 10]) {
+for (const sigma of [0.5, 1, 1.5, 2, 10]) {
   const comps = perturb(mix, sigma);
   const eta = safeStep(mix, sigma);
   const fr = [];
@@ -64,4 +64,22 @@ for (const T of [0, 100, 250, 500, 1000, 1500, 2000]) {
   const fr = [];
   for (let seed = 1; seed <= SEEDS; seed++) fr.push(scheduler(seed, T));
   console.log(`| ${T === 0 ? "quench (jump to 0.5)" : `geometric over ${T} steps`} | ${ms(fr)} |`);
+}
+
+// (4) one level for much longer: crossing at σ = 0.5 is rare, not impossible
+console.log("\n## (4) one level, N = 400 from the left mode, right fraction over a long run");
+console.log("| σ | after 2000 steps | after 15,000 steps | after 60,000 steps |\n|---|---|---|---|");
+for (const sigma of [0.5, 10]) {
+  const comps = perturb(mix, sigma);
+  const eta = safeStep(mix, sigma);
+  const at = { 2000: [], 15000: [], 60000: [] };
+  for (let seed = 1; seed <= SEEDS; seed++) {
+    const { xs, ys } = initialParticles("left", 400, seed, mix);
+    const rng = new RNG(seed);
+    for (let t = 1; t <= 60000; t++) {
+      langevinStep(comps, eta, xs, ys, rng);
+      if (at[t]) at[t].push(fractionRight(xs));
+    }
+  }
+  console.log(`| ${sigma} | ${ms(at[2000])} | ${ms(at[15000])} | ${ms(at[60000])} |`);
 }

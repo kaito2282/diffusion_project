@@ -25,6 +25,32 @@ function polyline(ctx, pts) {
   ctx.stroke();
 }
 
+/** Box { x0, x1, y0, y1 } of text drawn at (x, y) with the given alignment, plus a margin. */
+function textBox(ctx, s, x, y, align = "left", font = FONT, m = 3) {
+  ctx.font = font;
+  const tw = ctx.measureText(s).width;
+  const left = align === "center" ? x - tw / 2 : align === "right" ? x - tw : x;
+  return { x0: left - m, x1: left + tw + m, y0: y - 10 - m, y1: y + 3 + m };
+}
+
+const overlaps = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+/** Whether the polyline [[x, y], …] passes through box b. */
+function crosses(line, b) {
+  for (let i = 1; i < line.length; i++) {
+    const [xa, ya] = line[i - 1];
+    const [xb, yb] = line[i];
+    if (Math.max(xa, xb) < b.x0 || Math.min(xa, xb) > b.x1) continue;
+    // the piece of the segment that lies within the box's x-range
+    const ta = xb === xa ? 0 : Math.max(0, Math.min(1, (b.x0 - xa) / (xb - xa)));
+    const tb = xb === xa ? 1 : Math.max(0, Math.min(1, (b.x1 - xa) / (xb - xa)));
+    const ya2 = ya + (yb - ya) * ta;
+    const yb2 = ya + (yb - ya) * tb;
+    if (Math.max(ya2, yb2) >= b.y0 && Math.min(ya2, yb2) <= b.y1) return true;
+  }
+  return false;
+}
+
 /**
  * A row of legend entries, right-aligned at xAnchor (or left-aligned with align = "left").
  * items: [{ label, color, dash, kind: "line" | "box" | "dot" | "tri" }]
@@ -63,6 +89,18 @@ function legendRow(ctx, items, xAnchor, y, align = "right") {
     x += 20 + widths[k] + 14;
   });
   ctx.restore();
+}
+
+/**
+ * A fixed top for histogram(): the tallest bar expected if all n particles sat
+ * in one component of `comps` (the peak of N(·, s² + σ²)), plus 2.5 standard
+ * deviations of the counting noise in a bin of width binWidth, plus 10%.
+ * It depends on σ and the target only, so the curves stand still while the
+ * bars move.
+ */
+export function histogramTop(comps, n, binWidth) {
+  const peak = 1 / Math.sqrt(2 * Math.PI * Math.min(...comps.map((c) => c.v)));
+  return 1.1 * (peak + 2.5 * Math.sqrt(peak / (n * binWidth)));
 }
 
 /**
@@ -166,14 +204,22 @@ export function lineChart(ctx, w, h, { T, series = [], hlines = [], stairs = [],
     ctx.lineWidth = 1.5;
     ctx.setLineDash(l.dash || [6, 4]);
     polyline(ctx, [[F.x0, Y(l.y)], [F.x1, Y(l.y)]]);
-    if (l.label) text(ctx, l.label, F.x1 - 2, Y(l.y) - 4, "right", l.color);
   }
   ctx.setLineDash([]);
   for (const s of series) {
     ctx.strokeStyle = s.color;
     ctx.lineWidth = 2;
     polyline(ctx, s.data.map((v, t) => [X(t), Y(v)]));
+    if (s.end && s.data.length) {
+      const x = X(s.data.length - 1);
+      const y = Y(s.data[s.data.length - 1]);
+      polyline(ctx, [[x - 5, y - 5], [x + 5, y + 5]]);
+      polyline(ctx, [[x - 5, y + 5], [x + 5, y - 5]]);
+      text(ctx, s.end, x + 9, y + 4, "left", s.color, "600 12px system-ui, sans-serif");
+    }
   }
+  // labels of the horizontal lines last, on a white box, so a series ending on them leaves them readable
+  for (const l of hlines) if (l.label) label(ctx, l.label, F.x1 - 2, Y(l.y) - 5, "right", l.color);
   text(ctx, "0", X(0), h - 6, "center", COLORS.level);
   text(ctx, String(Math.round(T / 2)), X(T / 2), h - 6, "center", COLORS.level);
   text(ctx, `${T} steps`, F.x1, h - 6, "right", COLORS.level);
@@ -215,17 +261,33 @@ function splitCurves(mix, sHi, sLo) {
 const SETTLED = 0.01;
 const ZONE_GRAY = "rgba(100,116,139,0.12)";
 
-/** Centered text that shrinks until it fits in `room` pixels. */
+/**
+ * Centered text that shrinks until it fits in `room` pixels. `s` may be a list:
+ * the full wording first, shorter fallbacks after it. A fallback is used when
+ * the wording before it would need a font under 10 px (the last one: 9 px).
+ */
 function fitText(ctx, s, cx, y, room, size, weight, color) {
-  let px = size;
-  ctx.font = `${weight} ${px}px system-ui, sans-serif`;
-  while (px > 9 && ctx.measureText(s).width > room) {
-    px -= 0.5;
-    ctx.font = `${weight} ${px}px system-ui, sans-serif`;
+  const alts = Array.isArray(s) ? s : [s];
+  let pick = alts[alts.length - 1];
+  let px = 9;
+  for (let k = 0; k < alts.length; k++) {
+    const floor = k === alts.length - 1 ? 9 : 10;
+    let p = size;
+    ctx.font = `${weight} ${p}px system-ui, sans-serif`;
+    while (p > floor && ctx.measureText(alts[k]).width > room) {
+      p -= 0.5;
+      ctx.font = `${weight} ${p}px system-ui, sans-serif`;
+    }
+    if (ctx.measureText(alts[k]).width <= room) {
+      pick = alts[k];
+      px = p;
+      break;
+    }
   }
+  ctx.font = `${weight} ${px}px system-ui, sans-serif`;
   ctx.fillStyle = color;
   ctx.textAlign = "center";
-  ctx.fillText(s, cx, y);
+  ctx.fillText(pick, cx, y);
 }
 
 /** Vertical axis title, reading bottom to top. */
@@ -242,11 +304,15 @@ export function splitChart(ctx, w, h, { mix, sHi = 20, sLo = 0.3, sTop = 10, sEn
   const x0 = 56;
   const x1 = w - 16;
   const A = { y0: 52, y1: Math.round(52 + (h - 52 - 66) * 0.63) }; // split panel
-  const B = { y0: A.y1 + 18, y1: h - 48 }; // barrier panel
-  const bmax = Math.max(10, Math.ceil(Math.max(...pts.map((p) => p.barrier))));
+  const B = { y0: A.y1 + 22, y1: h - 48 }; // barrier panel
+  // at least 10 nats, so a low barrier looks low; 8% headroom keeps the curve
+  // off the top panel; at most four tick intervals, whatever the target
+  const btop = 1.08 * Math.max(10, ...pts.map((p) => p.barrier));
+  const bstep = [5, 10, 20, 50, 100].find((st) => btop / st <= 4) ?? 200;
   const X = (s) => x0 + ((Math.log(sHi) - Math.log(s)) / (Math.log(sHi) - Math.log(sLo))) * (x1 - x0);
   const Y = (f) => A.y1 - f * (A.y1 - A.y0);
-  const YB = (b) => B.y1 - (Math.min(b, bmax) / bmax) * (B.y1 - B.y0);
+  const BP = B.y0 + 18; // top of the barrier plot, below the panel's title line
+  const YB = (b) => B.y1 - (Math.min(b, btop) / btop) * (B.y1 - BP);
   const clampS = (s) => Math.min(sHi, Math.max(sLo, s));
   const at = (s) => {
     const c = perturb(mix, s);
@@ -269,20 +335,28 @@ export function splitChart(ctx, w, h, { mix, sHi = 20, sLo = 0.3, sTop = 10, sEn
     const room1 = xz - x0 - 12;
     const room2 = x1 - xz - 12;
     const moves = zs < sTop ? `${two(top.frac)} → ${two(z.frac)}` : "";
+    const low = Math.max(end.barrier, z.barrier);
     const shut = end.barrier >= 4
-      ? `barrier up to ${nats(end.barrier)} nats: crossing stops — no longer needed`
-      : `barrier stays below ${nats(Math.max(end.barrier, z.barrier))} nats: crossing never stops here`;
+      ? [`barrier rises to ${nats(end.barrier)} nats: crossing becomes rare, but ≤ ${SETTLED} is left to move`,
+        `barrier rises to ${nats(end.barrier)} nats: crossing becomes rare`, `barrier rises to ${nats(end.barrier)} nats`]
+      : low < 0.05
+        ? ["p_σ keeps a single peak: no barrier, crossing never dies out here", "single peak: no barrier"]
+        : [`barrier stays below ${nats(low)} nats: crossing never dies out here`, `barrier stays below ${nats(low)} nats`];
     if (Math.min(room1, room2) >= 250) {
-      fitText(ctx, moves ? `① the split still moves: ${moves}` : "① the split still moves",
+      fitText(ctx, moves ? [`① the split still moves: ${moves}`, `① still moving: ${moves}`] : "① the split still moves",
         (x0 + xz) / 2, 20, room1, 12.5, 700, COLORS.truth);
-      fitText(ctx, `barrier below ${nats(z.barrier)} nats: particles cross easily and follow it`,
+      fitText(ctx, z.barrier < 0.05
+        ? ["no barrier yet (p_σ has one peak): particles cross freely and follow it", "no barrier yet: crossing is free"]
+        : [`barrier below ${nats(z.barrier)} nats: particles cross easily and follow it`,
+          `barrier below ${nats(z.barrier)} nats: crossing is easy`],
         (x0 + xz) / 2, 37, room1, 11.5, 400, "#475569");
-      fitText(ctx, `② the split is already final: ${two(z.frac)} → ${two(goal)}`,
+      fitText(ctx, [`② the split barely moves: ${two(z.frac)} → ${two(goal)}`, `② barely moves: ${two(z.frac)} → ${two(goal)}`],
         (xz + x1) / 2, 20, room2, 12.5, 700, COLORS.truth);
       fitText(ctx, shut, (xz + x1) / 2, 37, room2, 11.5, 400, "#475569");
     } else {
       // one zone too narrow for its own label: describe both across the top
-      fitText(ctx, `① the split moves until σ ≈ ${zs.toPrecision(2)}${moves ? ` (${moves})` : ""}  ·  ② then it is final (${two(goal)})`,
+      fitText(ctx, [`① the split moves until σ ≈ ${zs.toPrecision(2)}${moves ? ` (${moves})` : ""}  ·  ② then it barely moves (→ ${two(goal)})`,
+        `① moves until σ ≈ ${zs.toPrecision(2)}  ·  ② then barely (→ ${two(goal)})`],
         (x0 + x1) / 2, 20, x1 - x0, 12.5, 700, COLORS.truth);
       fitText(ctx, shut, (x0 + x1) / 2, 37, x1 - x0, 11.5, 400, "#475569");
     }
@@ -312,18 +386,52 @@ export function splitChart(ctx, w, h, { mix, sHi = 20, sLo = 0.3, sTop = 10, sEn
     ctx.setLineDash([2, 4]);
     polyline(ctx, [[x0, Y(goal)], [x1, Y(goal)]]);
     ctx.setLineDash([]);
-    text(ctx, `p_data: ${two(goal)}`, x1 - 4, Y(goal) - 6, "right", COLORS.truth);
   }
   ctx.strokeStyle = COLORS.truth;
   ctx.lineWidth = 2.4;
-  polyline(ctx, pts.map((p) => [X(p.s), Y(p.frac)]));
-  legendRow(ctx, [{ label: "where the particles should be: exact share of p_σ", color: COLORS.truth, width: 2.4 }], x0 + 8, A.y0 + 14, "left");
-  legendRow(ctx, [{ label: "where they are: your particles", color: COLORS.annealed, kind: "dot" }], x0 + 8, A.y0 + 30, "left");
+  const curve = pts.map((p) => [X(p.s), Y(p.frac)]);
+  polyline(ctx, curve);
+
+  // Labels of the top panel: each takes the first of its candidate places
+  // that stays in the panel and clear of the black curve, the lines and the
+  // labels placed before it; with no clear place, the first one.
+  const goalLine = goal === undefined ? [] : [[x0, Y(goal)], [x1, Y(goal)]];
+  const starLine = xz === null ? [] : [[xz, A.y0 - 10], [xz, A.y1 + 10]];
+  const placed = [];
+  const inPanel = (b) => b.x0 >= x0 && b.x1 <= x1 + 2 && b.y0 >= A.y0 - 8 && b.y1 <= A.y1 + 6;
+  const pick = (cands, lines) =>
+    cands.find((b) => inPanel(b) && !placed.some((q) => overlaps(b, q)) && !lines.some((ln) => crosses(ln, b))) ?? cands[0];
+
+  const legend = [
+    { label: "where the particles should be: exact share of p_σ", color: COLORS.truth, width: 2.4 },
+    { label: "where they are: your particles", color: COLORS.annealed, kind: "dot" },
+  ];
+  ctx.font = FONT;
+  const lw = 30 + Math.max(...legend.map((it) => ctx.measureText(it.label).width));
+  const legendAt = (lx, ly) => ({ x0: lx, x1: lx + lw, y0: ly, y1: ly + 36 });
+  // top left first; the corners the curve leaves empty when π is near 0 or 1 next
+  const box = pick([
+    legendAt(x0 + 3, A.y0 + 2), legendAt(x1 - 6 - lw, A.y1 - 40),
+    legendAt(x1 - 6 - lw, A.y0 + 2), legendAt(x0 + 3, A.y1 - 40),
+  ], [curve, goalLine, starLine]);
+  placed.push(box);
+  legendRow(ctx, [legend[0]], box.x0 + 5, box.y0 + 12, "left");
+  legendRow(ctx, [legend[1]], box.x0 + 5, box.y0 + 28, "left");
+
+  if (goal !== undefined) {
+    const s = `p_data: ${two(goal)}`;
+    const yg = Y(goal);
+    const spot = pick([
+      [x1 - 4, yg - 6, "right"], [x1 - 4, yg + 15, "right"], [x0 + 6, yg - 6, "left"], [x0 + 6, yg + 15, "left"],
+    ].map(([tx, ty, al]) => ({ ...textBox(ctx, s, tx, ty, al, FONT, 1), tx, ty, al })), [curve, starLine]);
+    placed.push(spot);
+    text(ctx, s, spot.tx, spot.ty, spot.al, COLORS.truth);
+  }
 
   // ---- bottom panel: the barrier -------------------------------------------
   ctx.strokeStyle = "rgba(17,24,39,0.09)";
   ctx.lineWidth = 1;
-  for (const b of [0, 5, 10].filter((b) => b <= bmax)) {
+  for (let b = 0; b <= btop; b += bstep) {
     polyline(ctx, [[x0, YB(b)], [x1, YB(b)]]);
     text(ctx, String(b), x0 - 6, YB(b) + 4, "right", COLORS.level);
   }
@@ -371,22 +479,47 @@ export function splitChart(ctx, w, h, { mix, sHi = 20, sLo = 0.3, sTop = 10, sEn
     const cy = Y(current.f);
     dotAt(cy, 6);
     dotAt(YB(barrierHeight(perturb(mix, cs))), 4.5);
+    // preferred: right of the dot (left near the right edge), on the side away from the black curve
     const right = cx > x1 - 90;
-    const below = cy < A.y1 - 24;
-    text(ctx, `now ${current.f.toFixed(2)}`, cx + (right ? -10 : 10), cy + (below ? 17 : -10), right ? "right" : "left",
-      COLORS.annealed, "600 12px system-ui, sans-serif");
+    const probe = pts.find((p) => X(p.s) >= cx + (right ? -45 : 45)) ?? pts[pts.length - 1];
+    const below = Y(probe.frac) <= cy;
+    const NOW = "600 12px system-ui, sans-serif";
+    const s = `now ${current.f.toFixed(2)}`;
+    const cands = [];
+    for (const side of [right, !right]) {
+      for (const down of [below, !below]) {
+        const tx = cx + (side ? -10 : 10);
+        const ty = cy + (down ? 17 : -10);
+        cands.push({ ...textBox(ctx, s, tx, ty, side ? "right" : "left", NOW), tx, ty, al: side ? "right" : "left" });
+      }
+    }
+    const trailLine = trail.slice(-1500).map((p) => [X(clampS(p.s)), Y(p.f)]);
+    const spot = pick(cands, [curve, trailLine, goalLine]);
+    text(ctx, s, spot.tx, spot.ty, spot.al, COLORS.annealed, NOW);
   }
 
   // ---- shared σ axis ---------------------------------------------------------
   ctx.strokeStyle = COLORS.muted;
   ctx.lineWidth = 1;
+  const star = xz === null ? null : `σ ≈ ${zs.toPrecision(2)}`;
+  const BOLD = "700 11px system-ui, sans-serif";
+  ctx.font = BOLD;
+  const starHalf = star ? ctx.measureText(star).width / 2 : 0;
+  // centered on the dashed line, but never past the canvas edge
+  const starX = star ? Math.min(w - 3 - starHalf, Math.max(3 + starHalf, xz)) : 0;
   for (const s of [20, 10, 5, 2, 1, 0.5, 0.3].filter((s) => s <= sHi && s >= sLo)) {
     polyline(ctx, [[X(s), B.y1], [X(s), B.y1 + 4]]);
-    if (xz !== null && Math.abs(X(s) - xz) < 28) continue; // the σ* label takes this spot
-    const tag = s === sTop ? " · start" : s === sEnd ? " · end" : "";
-    text(ctx, `${s}${tag}`, X(s), B.y1 + 17, "center", COLORS.level);
+    ctx.font = FONT;
+    const half = ctx.measureText(String(s)).width / 2;
+    // a number that would touch the σ* label gives way to it
+    if (star && X(s) + half + 10 > starX - starHalf && X(s) - half - 10 < starX + starHalf) continue;
+    text(ctx, String(s), X(s), B.y1 + 17, "center", COLORS.level);
   }
-  if (xz !== null) text(ctx, `σ ≈ ${zs.toPrecision(2)}`, xz, B.y1 + 17, "center", COLORS.ink, "700 11px system-ui, sans-serif");
+  // where the sandbox's descent starts and ends, on a row of their own
+  for (const [s, word] of [[sTop, "start"], [sEnd, "end"]]) {
+    if (s <= sHi && s >= sLo) text(ctx, word, X(s), B.y1 + 29, "center", COLORS.level, "10px system-ui, sans-serif");
+  }
+  if (star) text(ctx, star, starX, B.y1 + 17, "center", COLORS.ink, BOLD);
   text(ctx, "noise level σ (log scale)   —   annealing runs left → right", (x0 + x1) / 2, h - 9, "center", COLORS.level);
   ctx.restore();
 }
@@ -396,12 +529,14 @@ export function splitChart(ctx, w, h, { mix, sHi = 20, sLo = 0.3, sTop = 10, sEn
 /**
  * Horizontal coordinate of a few particles against the step number. The two
  * modes are horizontal bands; a jump from one band to the other is a crossing,
- * marked with a ring.
+ * marked with a ring. The vertical range covers both bands plus three standard
+ * deviations of a component of p_σ (`spread`), so at large σ the paths fit too.
  */
-export function traceChart(ctx, w, h, { traces, colors, marks = [], t0, t1, means }) {
+export function traceChart(ctx, w, h, { traces, colors, marks = [], t0, t1, means, spread = 1 }) {
   const F = frame(ctx, w, h, { l: 70, r: 12, t: 22, b: 22 });
-  const lo = Math.min(...means) - 6;
-  const hi = Math.max(...means) + 6;
+  const pad = Math.max(6, 3 * spread);
+  const lo = Math.min(...means) - pad;
+  const hi = Math.max(...means) + pad;
   const X = (t) => F.x0 + ((t - t0) / Math.max(1, t1 - t0)) * (F.x1 - F.x0);
   const Y = (v) => F.y1 - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (F.y1 - F.y0);
   ctx.save();
@@ -414,9 +549,13 @@ export function traceChart(ctx, w, h, { traces, colors, marks = [], t0, t1, mean
   ctx.strokeStyle = COLORS.muted;
   polyline(ctx, [[F.x0, Y(0)], [F.x1, Y(0)]]);
   ctx.setLineDash([]);
-  text(ctx, "right mode", F.x0 - 6, Y(Math.max(...means)) + 4, "right", COLORS.ink);
-  text(ctx, "left mode", F.x0 - 6, Y(Math.min(...means)) + 4, "right", COLORS.ink);
-  text(ctx, "x₁ = 0", F.x0 - 6, Y(0) + 4, "right", COLORS.level);
+  // the three names sit at their lines, but at least 12 px apart (bands close together at small d or large σ)
+  const yz = Y(0);
+  const yr = Math.min(Y(Math.max(...means)), yz - 12);
+  const yl = Math.max(Y(Math.min(...means)), yz + 12);
+  text(ctx, "right mode", F.x0 - 6, yr + 4, "right", COLORS.ink);
+  text(ctx, "left mode", F.x0 - 6, yl + 4, "right", COLORS.ink);
+  text(ctx, "x₁ = 0", F.x0 - 6, yz + 4, "right", COLORS.level);
   traces.forEach((tr, k) => {
     ctx.strokeStyle = colors[k % colors.length];
     ctx.lineWidth = 1.3;
@@ -521,16 +660,29 @@ export function ladderPlot(ctx, w, h, { mix, plan, active = -1 }) {
     ctx.lineWidth = 1.3;
     polyline(ctx, vals.map((v, i) => [x0 + (i / N) * cw, bottom - (v / ymax) * (bottom - top)]));
     const ell = n - k; // lecture numbering: σ_L walked first, σ_1 last
-    text(ctx, `ℓ=${ell}`, x0 + cw / 2, 11, "center", COLORS.ink);
-    text(ctx, `σ=${fmt(p.sigma)}`, x0 + cw / 2, 24, "center", COLORS.level);
-    text(ctx, `η=${fmt(p.eta)}`, x0 + cw / 2, h - 8, "center", COLORS.level);
+    // each label centered on its cell, without its "σ=" / "η=" when the cell is too narrow, and inside the canvas
+    const put = (name, v, y, color) => {
+      ctx.font = FONT;
+      const full = `${name}=${v}`;
+      const s = ctx.measureText(full).width <= cw + gap - 2 ? full : v;
+      const half = ctx.measureText(s).width / 2;
+      text(ctx, s, Math.min(w - 1 - half, Math.max(1 + half, x0 + cw / 2)), y, "center", color);
+    };
+    put("ℓ", String(ell), 11, COLORS.ink);
+    put("σ", fmt(p.sigma), 24, COLORS.level);
+    put("η", fmt(p.eta), h - 8, COLORS.level);
   });
   ctx.restore();
 }
 
-/** log p_σ(x, 0) along the horizontal axis, with the barrier annotated. */
-export function slicePlot(ctx, w, h, comps, barrier, lo = -16, hi = 16) {
-  const F = frame(ctx, w, h);
+/**
+ * log p_σ(x, 0) along the horizontal axis (the top 30 nats). `valley` comes
+ * from valleyOf(): its barrier is drawn where it is, as a bracket from the
+ * valley up to the level of the lower peak. The labels have a row of their
+ * own above the curve.
+ */
+export function slicePlot(ctx, w, h, comps, valley, lo = -16, hi = 16) {
+  const F = frame(ctx, w, h, { ...PAD, t: 24 });
   const N = 300;
   const vals = [];
   for (let i = 0; i <= N; i++) vals.push(logDensity(comps, lo + ((hi - lo) * i) / N, 0));
@@ -538,15 +690,38 @@ export function slicePlot(ctx, w, h, comps, barrier, lo = -16, hi = 16) {
   const vmin = Math.max(Math.min(...vals), vmax - 30);
   const X = (x) => F.x0 + ((x - lo) / (hi - lo)) * (F.x1 - F.x0);
   const Y = (v) => F.y1 - ((Math.max(v, vmin) - vmin) / (vmax - vmin || 1)) * (F.y1 - F.y0);
+  const BAR = "#475569";
   ctx.save();
   ctx.strokeStyle = COLORS.ink;
   ctx.lineWidth = 1.6;
   polyline(ctx, vals.map((v, i) => [X(lo + ((hi - lo) * i) / N), Y(v)]));
   ctx.strokeStyle = COLORS.muted;
+  ctx.lineWidth = 1;
   polyline(ctx, [[F.x0, F.y1], [F.x1, F.y1]]);
   for (const t of [-15, -10, -5, 0, 5, 10, 15]) text(ctx, String(t), X(t), h - 6, "center", COLORS.level);
-  text(ctx, "log p_σ(x₁, 0) along the axis through both modes", F.x0 + 4, F.y0 + 10, "left", COLORS.level);
-  text(ctx, `barrier ≈ ${barrier.toFixed(1)} nats`, F.x1 - 2, F.y0 + 10, "right", COLORS.ink, "600 12px system-ui, sans-serif");
+  const { barrier, peaks, valley: v } = valley;
+  if (v) {
+    // the climb out of the lighter mode: its peak's level, carried over to the valley, and the drop below it
+    const low = peaks[0].l <= peaks[1].l ? peaks[0] : peaks[1];
+    const xv = X(v.x);
+    ctx.strokeStyle = BAR;
+    ctx.setLineDash([2, 3]);
+    polyline(ctx, [[X(low.x), Y(low.l)], [xv, Y(low.l)]]);
+    ctx.setLineDash([]);
+    ctx.lineWidth = 1.6;
+    polyline(ctx, [[xv, Y(low.l)], [xv, Y(v.l)]]);
+    polyline(ctx, [[xv - 4, Y(low.l)], [xv + 4, Y(low.l)]]);
+    polyline(ctx, [[xv - 4, Y(v.l)], [xv + 4, Y(v.l)]]);
+  }
+  const BOLD = "600 12px system-ui, sans-serif";
+  const right = v
+    ? `barrier ≈ ${barrier.toFixed(1)} nats: the climb out of the lighter mode (bracket)`
+    : "one peak, no valley: barrier 0";
+  const rb = textBox(ctx, right, F.x1 - 2, 13, "right", BOLD);
+  const title = "log p_σ(x₁, 0) along the axis through both modes";
+  const tb = textBox(ctx, title, F.x0 + 4, 13, "left");
+  text(ctx, tb.x1 + 12 <= rb.x0 ? title : "log p_σ(x₁, 0)", F.x0 + 4, 13, "left", COLORS.level);
+  text(ctx, right, F.x1 - 2, 13, "right", v ? BAR : COLORS.ink, BOLD);
   ctx.restore();
 }
 
@@ -577,10 +752,22 @@ export function ladderBar(ctx, w, h, { plan, level, inLevel, done, color }) {
     ctx.fillRect(x0, 0, cw * frac, h);
     ctx.globalAlpha = 1;
     const active = k === level && !done;
-    ctx.fillStyle = active && frac > 0.5 ? "#fff" : COLORS.ink;
     ctx.font = (active ? "600 " : "") + "10px system-ui, sans-serif";
     const txt = cw > 58 ? `σ=${fmt(p.sigma)}` : fmt(p.sigma);
-    if (cw > 26) ctx.fillText(txt, x0 + cw / 2, h / 2 + 3.5);
+    if (cw > 26) {
+      // dark on the light part; white where the active level's dark fill runs under it
+      ctx.fillStyle = COLORS.ink;
+      ctx.fillText(txt, x0 + cw / 2, h / 2 + 3.5);
+      if (active && frac > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x0, 0, cw * frac, h);
+        ctx.clip();
+        ctx.fillStyle = "#fff";
+        ctx.fillText(txt, x0 + cw / 2, h / 2 + 3.5);
+        ctx.restore();
+      }
+    }
   });
   ctx.restore();
 }

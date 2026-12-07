@@ -2,7 +2,7 @@
 // and the log-density along the axis through both modes.
 
 import { state } from "../ui/state.js";
-import { perturb, score, logDensity, posterior, barrierHeight } from "../math/gmm.js";
+import { perturb, score, logDensity, posterior, valleyOf } from "../math/gmm.js";
 import {
   COLORS, View, fitCanvas, drawHeatmap, drawScoreField, drawAxesOverlay, drawBoundary, drawArrow,
 } from "../viz/canvas.js";
@@ -41,7 +41,13 @@ export function draw() {
     ctx.restore();
   }
   const s = fitCanvas($("slice"));
-  slicePlot(s.ctx, s.w, s.h, comps, barrierHeight(comps));
+  slicePlot(s.ctx, s.w, s.h, comps, valleyOf(comps));
+}
+
+/** toFixed without a sign on zero: −0.004 reads "0.00", not "-0.00". */
+function num(v, digits) {
+  const t = v.toFixed(digits);
+  return Number(t) === 0 ? (0).toFixed(digits) : t;
 }
 
 function showTooltip(ev, x, y) {
@@ -50,13 +56,18 @@ function showTooltip(ev, x, y) {
   const [rL, rR] = posterior(comps, x, y);
   const tip = $("tooltip");
   tip.innerHTML =
-    `x̃ = (${x.toFixed(2)}, ${y.toFixed(2)})<br>` +
-    `<b>score</b> = (${gx.toFixed(2)}, ${gy.toFixed(2)}), |score| = ${Math.hypot(gx, gy).toFixed(2)}<br>` +
-    `r<sub>R</sub>(x̃) = ${rR.toFixed(3)} &nbsp; r<sub>L</sub>(x̃) = ${rL.toFixed(3)}<br>` +
-    `log p<sub>σ</sub>(x̃) = ${logDensity(comps, x, y).toFixed(2)}`;
+    `x̃ = (${num(x, 2)}, ${num(y, 2)})<br>` +
+    `<b>score</b> = (${num(gx, 2)}, ${num(gy, 2)}), |score| = ${num(Math.hypot(gx, gy), 2)}<br>` +
+    `r<sub>R</sub>(x̃) = ${num(rR, 3)} &nbsp; r<sub>L</sub>(x̃) = ${num(rL, 3)}<br>` +
+    `log p<sub>σ</sub>(x̃) = ${num(logDensity(comps, x, y), 2)}`;
   tip.hidden = false;
-  tip.style.left = `${ev.clientX + 16}px`;
-  tip.style.top = `${ev.clientY + 16}px`;
+  // below right of the cursor, or flipped to the other side where it would leave the window
+  const gap = 16;
+  const { offsetWidth: tw, offsetHeight: th } = tip;
+  const left = ev.clientX + gap + tw <= window.innerWidth - 4 ? ev.clientX + gap : ev.clientX - gap - tw;
+  const top = ev.clientY + gap + th <= window.innerHeight - 4 ? ev.clientY + gap : ev.clientY - gap - th;
+  tip.style.left = `${Math.max(4, left)}px`;
+  tip.style.top = `${Math.max(4, top)}px`;
 }
 
 export function init() {
