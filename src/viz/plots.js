@@ -26,14 +26,15 @@ function polyline(ctx, pts) {
 }
 
 /**
- * A row of legend entries, right-aligned at xRight.
+ * A row of legend entries, right-aligned at xAnchor (or left-aligned with align = "left").
  * items: [{ label, color, dash, kind: "line" | "box" | "dot" | "tri" }]
  */
-function legendRow(ctx, items, xRight, y) {
+function legendRow(ctx, items, xAnchor, y, align = "right") {
   ctx.save();
   ctx.font = FONT;
   const widths = items.map((it) => ctx.measureText(it.label).width);
-  let x = xRight - widths.reduce((acc, tw) => acc + 20 + tw + 14, -14);
+  const total = widths.reduce((acc, tw) => acc + 20 + tw + 14, -14);
+  let x = align === "right" ? xAnchor - total : xAnchor;
   items.forEach((it, k) => {
     ctx.strokeStyle = it.color;
     ctx.fillStyle = it.color;
@@ -193,80 +194,153 @@ function splitCurves(mix, sHi, sLo) {
 }
 
 /**
- * The chart of §3. Horizontal axis: σ on a log scale, decreasing to the right,
- * so annealing reads left → right. Left axis: right-side fraction. Right axis:
- * barrier height in nats, also shown as background shading.
+ * The chart of §3: two panels over one horizontal axis, σ on a log scale
+ * decreasing to the right, so annealing reads left → right.
+ *   top:    share on the right: exact for p_σ (black), and the particles (blue)
+ *   bottom: barrier between the modes in nats: how hard crossing is
+ * A dashed line splits σ at σ*, the largest σ at which the exact split is
+ * within SETTLED of p_data's. Left of it (white) the split still moves while
+ * the barrier is low; right of it (gray) only the barrier still rises.
  *   trail:   [{ s, f }] — the sandbox particles' fraction as σ changed
  *   current: { s, f }   — where they are now
- *   ladder:  [σ, …]     — the §4 noise ladder, as ticks
+ *   sTop, sEnd          — the sandbox's descent, marked on the axis
  */
-export function splitChart(ctx, w, h, { mix, sHi = 20, sLo = 0.3, trail = [], current = null, ladder = [], goal }) {
-  const F = frame(ctx, w, h, { l: 44, r: 44, t: 42, b: 36 });
+const SETTLED = 0.01;
+const ZONE_GRAY = "rgba(100,116,139,0.12)";
+
+/** Centered text that shrinks until it fits in `room` pixels. */
+function fitText(ctx, s, cx, y, room, size, weight, color) {
+  let px = size;
+  ctx.font = `${weight} ${px}px system-ui, sans-serif`;
+  while (px > 9 && ctx.measureText(s).width > room) {
+    px -= 0.5;
+    ctx.font = `${weight} ${px}px system-ui, sans-serif`;
+  }
+  ctx.fillStyle = color;
+  ctx.textAlign = "center";
+  ctx.fillText(s, cx, y);
+}
+
+/** Vertical axis title, reading bottom to top. */
+function vtext(ctx, s, x, y, color) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(-Math.PI / 2);
+  text(ctx, s, 0, 0, "center", color);
+  ctx.restore();
+}
+
+export function splitChart(ctx, w, h, { mix, sHi = 20, sLo = 0.3, sTop = 10, sEnd = 0.5, trail = [], current = null, goal }) {
   const pts = splitCurves(mix, sHi, sLo);
+  const x0 = 56;
+  const x1 = w - 16;
+  const A = { y0: 52, y1: Math.round(52 + (h - 52 - 66) * 0.63) }; // split panel
+  const B = { y0: A.y1 + 18, y1: h - 48 }; // barrier panel
   const bmax = Math.max(10, Math.ceil(Math.max(...pts.map((p) => p.barrier))));
-  const X = (s) => F.x0 + ((Math.log(sHi) - Math.log(s)) / (Math.log(sHi) - Math.log(sLo))) * (F.x1 - F.x0);
-  const Y = (f) => F.y1 - f * (F.y1 - F.y0);
-  const YB = (b) => F.y1 - (b / bmax) * (F.y1 - F.y0);
+  const X = (s) => x0 + ((Math.log(sHi) - Math.log(s)) / (Math.log(sHi) - Math.log(sLo))) * (x1 - x0);
+  const Y = (f) => A.y1 - f * (A.y1 - A.y0);
+  const YB = (b) => B.y1 - (Math.min(b, bmax) / bmax) * (B.y1 - B.y0);
+  const clampS = (s) => Math.min(sHi, Math.max(sLo, s));
+  const at = (s) => {
+    const c = perturb(mix, s);
+    return { frac: rightFraction(c), barrier: barrierHeight(c) };
+  };
+  const two = (f) => f.toFixed(2);
+  const nats = (b) => (b < 9.95 ? b.toFixed(1) : b.toFixed(0));
   ctx.save();
 
-  // background: darker where the barrier is higher ("the door closing")
-  const shade = ctx.createLinearGradient(F.x0, 0, F.x1, 0);
-  for (const p of pts) {
-    const a = 0.28 * Math.min(1, p.barrier / 10);
-    shade.addColorStop((X(p.s) - F.x0) / (F.x1 - F.x0), `rgba(100,116,139,${a.toFixed(3)})`);
-  }
-  ctx.fillStyle = shade;
-  ctx.fillRect(F.x0, F.y0, F.x1 - F.x0, F.y1 - F.y0);
-  text(ctx, "barrier ≈ 0: particles cross freely", F.x0 + 8, F.y0 + 15, "left", "#475569");
-  text(ctx, "barrier high: crossings exponentially rare", F.x1 - 8, F.y0 + 15, "right", "#334155");
-
-  // grid and axes
-  ctx.strokeStyle = "rgba(17,24,39,0.08)";
-  ctx.lineWidth = 1;
-  for (const f of [0, 0.25, 0.5, 0.75, 1]) {
-    polyline(ctx, [[F.x0, Y(f)], [F.x1, Y(f)]]);
-    text(ctx, f.toFixed(2), F.x0 - 5, Y(f) + 4, "right", COLORS.level);
-  }
-  for (const b of [0, 5, 10].filter((b) => b <= bmax)) text(ctx, String(b), F.x1 + 5, YB(b) + 4, "left", COLORS.muted);
-  text(ctx, "right-side fraction", 4, F.y0 - 10, "left", COLORS.level);
-  text(ctx, "barrier (nats)", w - 4, F.y0 - 10, "right", COLORS.muted);
-  for (const s of [20, 10, 5, 2, 1, 0.5, 0.3].filter((s) => s <= sHi && s >= sLo)) {
-    polyline(ctx, [[X(s), F.y1], [X(s), F.y1 + 4]]);
-    text(ctx, String(s), X(s), F.y1 + 15, "center", COLORS.level);
-  }
-  text(ctx, "noise level σ (log scale)   —   annealing runs left → right", (F.x0 + F.x1) / 2, h - 4, "center", COLORS.level);
-
-  // barrier (right axis) and exact fraction (left axis)
-  ctx.strokeStyle = "#9ca3af";
-  ctx.lineWidth = 1.6;
-  ctx.setLineDash([5, 3]);
-  polyline(ctx, pts.map((p) => [X(p.s), YB(p.barrier)]));
-  ctx.setLineDash([]);
-  ctx.strokeStyle = COLORS.truth;
-  ctx.lineWidth = 2.2;
-  polyline(ctx, pts.map((p) => [X(p.s), Y(p.frac)]));
-  if (goal !== undefined) {
-    ctx.setLineDash([2, 4]);
+  // ---- the two zones ----------------------------------------------------
+  const iz = goal === undefined ? -1 : pts.findIndex((p) => Math.abs(p.frac - goal) <= SETTLED);
+  const zs = iz > 0 ? pts[iz].s : null; // σ*, when both zones are on the chart
+  const xz = zs === null ? null : X(zs);
+  if (xz !== null) {
+    ctx.fillStyle = ZONE_GRAY;
+    ctx.fillRect(xz, 0, x1 - xz, B.y1);
+    const z = pts[iz];
+    const top = at(sTop);
+    const end = at(sEnd);
+    const room1 = xz - x0 - 12;
+    const room2 = x1 - xz - 12;
+    const moves = zs < sTop ? `${two(top.frac)} → ${two(z.frac)}` : "";
+    const shut = end.barrier >= 4
+      ? `barrier up to ${nats(end.barrier)} nats: crossing stops — no longer needed`
+      : `barrier stays below ${nats(Math.max(end.barrier, z.barrier))} nats: crossing never stops here`;
+    if (Math.min(room1, room2) >= 250) {
+      fitText(ctx, moves ? `① the split still moves: ${moves}` : "① the split still moves",
+        (x0 + xz) / 2, 20, room1, 12.5, 700, COLORS.truth);
+      fitText(ctx, `barrier below ${nats(z.barrier)} nats: particles cross easily and follow it`,
+        (x0 + xz) / 2, 37, room1, 11.5, 400, "#475569");
+      fitText(ctx, `② the split is already final: ${two(z.frac)} → ${two(goal)}`,
+        (xz + x1) / 2, 20, room2, 12.5, 700, COLORS.truth);
+      fitText(ctx, shut, (xz + x1) / 2, 37, room2, 11.5, 400, "#475569");
+    } else {
+      // one zone too narrow for its own label: describe both across the top
+      fitText(ctx, `① the split moves until σ ≈ ${zs.toPrecision(2)}${moves ? ` (${moves})` : ""}  ·  ② then it is final (${two(goal)})`,
+        (x0 + x1) / 2, 20, x1 - x0, 12.5, 700, COLORS.truth);
+      fitText(ctx, shut, (x0 + x1) / 2, 37, x1 - x0, 11.5, 400, "#475569");
+    }
+    ctx.strokeStyle = "#64748b";
     ctx.lineWidth = 1.2;
-    polyline(ctx, [[F.x0, Y(goal)], [F.x1, Y(goal)]]);
+    ctx.setLineDash([4, 4]);
+    polyline(ctx, [[xz, 4], [xz, B.y1]]);
     ctx.setLineDash([]);
-    text(ctx, `goal: p_data puts ${goal.toFixed(2)} on the right`, F.x0 + 8, Y(goal) - 6, "left", COLORS.truth);
+  } else if (goal !== undefined) {
+    fitText(ctx, iz === 0
+      ? `the split of p_σ is ${two(goal)} at every σ: nothing has to cross once the particles have spread`
+      : `the split of p_σ is still moving at σ = ${sLo}`,
+    (x0 + x1) / 2, 28, x1 - x0, 12.5, 700, COLORS.truth);
   }
 
-  // §4 ladder levels
-  ctx.fillStyle = COLORS.annealed;
-  for (const s of ladder) {
-    if (s > sHi || s < sLo) continue;
-    ctx.beginPath();
-    ctx.moveTo(X(s) - 4, F.y1 - 7);
-    ctx.lineTo(X(s) + 4, F.y1 - 7);
-    ctx.lineTo(X(s), F.y1);
-    ctx.closePath();
-    ctx.fill();
+  // ---- top panel: the split -----------------------------------------------
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = "rgba(17,24,39,0.09)";
+  for (const f of [0, 0.25, 0.5, 0.75, 1]) {
+    polyline(ctx, [[x0, Y(f)], [x1, Y(f)]]);
+    text(ctx, f.toFixed(2), x0 - 6, Y(f) + 4, "right", COLORS.level);
   }
+  vtext(ctx, "share on the right", 14, (A.y0 + A.y1) / 2, COLORS.level);
+  if (goal !== undefined) {
+    ctx.strokeStyle = COLORS.truth;
+    ctx.lineWidth = 1.1;
+    ctx.setLineDash([2, 4]);
+    polyline(ctx, [[x0, Y(goal)], [x1, Y(goal)]]);
+    ctx.setLineDash([]);
+    text(ctx, `p_data: ${two(goal)}`, x1 - 4, Y(goal) - 6, "right", COLORS.truth);
+  }
+  ctx.strokeStyle = COLORS.truth;
+  ctx.lineWidth = 2.4;
+  polyline(ctx, pts.map((p) => [X(p.s), Y(p.frac)]));
+  legendRow(ctx, [{ label: "where the particles should be: exact share of p_σ", color: COLORS.truth, width: 2.4 }], x0 + 8, A.y0 + 14, "left");
+  legendRow(ctx, [{ label: "where they are: your particles", color: COLORS.annealed, kind: "dot" }], x0 + 8, A.y0 + 30, "left");
 
-  // the particles' path
-  const clampS = (s) => Math.min(sHi, Math.max(sLo, s));
+  // ---- bottom panel: the barrier -------------------------------------------
+  ctx.strokeStyle = "rgba(17,24,39,0.09)";
+  ctx.lineWidth = 1;
+  for (const b of [0, 5, 10].filter((b) => b <= bmax)) {
+    polyline(ctx, [[x0, YB(b)], [x1, YB(b)]]);
+    text(ctx, String(b), x0 - 6, YB(b) + 4, "right", COLORS.level);
+  }
+  vtext(ctx, "barrier (nats)", 14, (B.y0 + B.y1) / 2, COLORS.level);
+  ctx.fillStyle = "rgba(100,116,139,0.22)";
+  ctx.beginPath();
+  ctx.moveTo(X(pts[0].s), YB(0));
+  for (const p of pts) ctx.lineTo(X(p.s), YB(p.barrier));
+  ctx.lineTo(X(pts[pts.length - 1].s), YB(0));
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = "#64748b";
+  ctx.lineWidth = 1.8;
+  polyline(ctx, pts.map((p) => [X(p.s), YB(p.barrier)]));
+  text(ctx, "how hard crossing is: the barrier between the modes — the time to cross grows like e^barrier",
+    x0 + 8, B.y0 + 11, "left", "#475569");
+
+  // ---- the particles --------------------------------------------------------
+  if (current) {
+    const cx = X(clampS(current.s));
+    ctx.strokeStyle = "rgba(37,99,235,0.3)";
+    ctx.lineWidth = 1;
+    polyline(ctx, [[cx, A.y0], [cx, B.y1]]);
+  }
   if (trail.length > 1) {
     ctx.strokeStyle = COLORS.annealed;
     ctx.globalAlpha = 0.85;
@@ -276,25 +350,37 @@ export function splitChart(ctx, w, h, { mix, sHi = 20, sLo = 0.3, trail = [], cu
     ctx.globalAlpha = 1;
   }
   if (current) {
-    const cx = X(clampS(current.s));
+    const cs = clampS(current.s);
+    const cx = X(cs);
+    const dotAt = (y, r) => {
+      ctx.fillStyle = COLORS.annealed;
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, y, r, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.stroke();
+    };
     const cy = Y(current.f);
-    ctx.fillStyle = COLORS.annealed;
-    ctx.strokeStyle = "#fff";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 6, 0, 2 * Math.PI);
-    ctx.fill();
-    ctx.stroke();
-    const right = cx > F.x1 - 90;
-    text(ctx, `now ${current.f.toFixed(2)}`, cx + (right ? -10 : 10), cy + 16, right ? "right" : "left", COLORS.annealed, "600 12px system-ui, sans-serif");
+    dotAt(cy, 6);
+    dotAt(YB(barrierHeight(perturb(mix, cs))), 4.5);
+    const right = cx > x1 - 90;
+    const below = cy < A.y1 - 24;
+    text(ctx, `now ${current.f.toFixed(2)}`, cx + (right ? -10 : 10), cy + (below ? 17 : -10), right ? "right" : "left",
+      COLORS.annealed, "600 12px system-ui, sans-serif");
   }
 
-  legendRow(ctx, [
-    { label: "exact split of p_σ", color: COLORS.truth, width: 2.2 },
-    { label: "barrier (right axis)", color: "#9ca3af", dash: [5, 3] },
-    { label: "your particles", color: COLORS.annealed, kind: "dot" },
-    { label: "§4 ladder levels", color: COLORS.annealed, kind: "tri" },
-  ], w - 4, 14);
+  // ---- shared σ axis ---------------------------------------------------------
+  ctx.strokeStyle = COLORS.muted;
+  ctx.lineWidth = 1;
+  for (const s of [20, 10, 5, 2, 1, 0.5, 0.3].filter((s) => s <= sHi && s >= sLo)) {
+    polyline(ctx, [[X(s), B.y1], [X(s), B.y1 + 4]]);
+    if (xz !== null && Math.abs(X(s) - xz) < 28) continue; // the σ* label takes this spot
+    const tag = s === sTop ? " · start" : s === sEnd ? " · end" : "";
+    text(ctx, `${s}${tag}`, X(s), B.y1 + 17, "center", COLORS.level);
+  }
+  if (xz !== null) text(ctx, `σ ≈ ${zs.toPrecision(2)}`, xz, B.y1 + 17, "center", COLORS.ink, "700 11px system-ui, sans-serif");
+  text(ctx, "noise level σ (log scale)   —   annealing runs left → right", (x0 + x1) / 2, h - 9, "center", COLORS.level);
   ctx.restore();
 }
 

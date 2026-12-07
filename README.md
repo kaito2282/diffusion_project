@@ -18,9 +18,11 @@ The page tells this as one story, one step per section:
 1. **Score** — the score points to the *nearest* mode; the mode weights barely enter it.
 2. **One noise level** — at small $\sigma$ particles cannot cross between modes; at large $\sigma$ they cross
    freely but sample a blurred $p_\sigma$ with the wrong weights. No single level works.
-3. **Why annealing works** — as $\sigma$ decreases, the split of $p_\sigma$ is essentially final *before* the
-   barrier between the modes gets high. Lowering $\sigma$ slowly lets the particles track it; you can try it
-   with a slider ("you are the noise scheduler").
+3. **Why annealing works** — as $\sigma$ decreases, two things change, one after the other. First the split of
+   $p_\sigma$ moves (0.61 → 0.79 between $\sigma = 10$ and $\approx 2$) while the barrier is still low, so particles
+   can follow it; then the barrier rises to 10 nats, but the split is already final, so nothing needs to cross.
+   Lowering $\sigma$ slowly lets the particles track the split; jumping (a quench) freezes it at 0.61. You can try
+   both with a slider ("you are the noise scheduler").
 4. **Final test** — fixed-level vs. annealed Langevin with the same start, noise and budget, plus scenarios
    in which annealing is done badly.
 5. **Seeds** — the same comparison repeated over seeds.
@@ -65,8 +67,9 @@ decreases, the split reaches $0.794$ at $\sigma \approx 1.9$, where the barrier 
 passes $6$ nats only around $\sigma \approx 1$, where the split is already $0.800$ (tables under
 "Observations" below). So the split is settled while crossing is still easy. This ordering is structural: with
 $z = (d/2)/\sqrt{s^2+\sigma^2}$, the split error of $p_\sigma$ is exactly $(\pi_R-\pi_L)\,\Phi(-z) \approx
-(\pi_R-\pi_L)\,e^{-z^2/2}/(z\sqrt{2\pi})$, and the barrier is $\approx z^2/2$ once the modes separate
-(10.00 vs. 10.01 nats at $\sigma=0.5$; 2.73 vs. 2.79 at $\sigma=1.89$). The error that remains to be fixed shrinks like
+(\pi_R-\pi_L)\,e^{-z^2/2}/(z\sqrt{2\pi})$, and once the modes separate the barrier is
+$z^2/2 + \tfrac12\log(\pi_R/\pi_L) - \log 2$ up to a small correction; the constant is zero for 0.2/0.8, so here the
+barrier is $\approx z^2/2$ (10.00 vs. 10.01 nats at $\sigma=0.5$; 2.73 vs. 2.79 at $\sigma=1.89$). The error that remains to be fixed shrinks like
 $e^{-\text{barrier}}$ while the time needed to fix it grows like $e^{+\text{barrier}}$. Lowering $\sigma$ slowly, the particles stay near $p_\sigma$ at every level and
 arrive at the right split; jumping to a small $\sigma$ (a *quench*) freezes the split of the level they left.
 
@@ -97,7 +100,7 @@ view and pause when they leave it.
 |---|---|
 | §1 Score | Move $\sigma$, $d$, $s$, $\pi$ (the target controls apply to the whole page). Hover: the exact score at the cursor as an arrow, plus a tooltip with the score, the posteriors $r_R, r_L$ and $\log p_\sigma$. The dashed line is $r_R=\tfrac12$ — the only thing $\pi$ moves. Below: $\log p_\sigma(x_1,0)$ and the barrier height. |
 | §2 One noise level | 400 particles run Langevin at one $\sigma$ (buttons 0.5 / 2 / 10 or the slider); 8 are highlighted with short trails. The trace chart shows $x_1$ of those 8 over the last 2000 steps, with each crossing circled. The histogram compares all particles with $p_{\text{data}}$ (solid) and $p_\sigma$ (dashed). Cards: right-side fraction now, what $p_\sigma$ and $p_{\text{data}}$ put on the right, barrier, crossings per particle since $\sigma$ was set. Click the plot to drop all particles at a point; untick the noise term to see gradient ascent. |
-| §3 Why annealing works | The chart shows the exact split (black) and barrier (gray, right axis) of $p_\sigma$ against $\sigma$, decreasing to the right. 500 particles run Langevin at the slider's $\sigma$; their right-side fraction is drawn on the chart as a blue path. **Anneal slowly** lowers $\sigma$ from 10 to 0.5 geometrically over 1000 steps; **Quench** jumps to 0.5; or drag the slider yourself. Below: the algorithm and the §4 noise ladder ($x_1$-marginal of $p_{\sigma_\ell}$ per level, active level highlighted during a §4 run). |
+| §3 Why annealing works | Two cards state the two phases; the chart draws them against $\sigma$, decreasing to the right. Top panel: the exact share of $p_\sigma$ on the right (black, where the particles should be) and the particles' share (blue path, where they are). Bottom panel: the barrier. A dashed line divides phase ① (white: the split still moves, the barrier is low) from phase ② (gray: the split is final, the barrier rises). 500 particles run Langevin at the slider's $\sigma$. **Anneal slowly** lowers $\sigma$ from 10 to 0.5 geometrically over 1000 steps; **Quench** jumps to 0.5; or drag the slider yourself. Below: the algorithm and the §4 noise ladder ($x_1$-marginal of $p_{\sigma_\ell}$ per level, active level highlighted during a §4 run). |
 | §4 Final test | Pick a **scenario** on the left (each comes with its explanation and the parameters it changes), then Play / Step / Run to end. Big numbers: current right-side fraction vs. the goal. Bars: progress through the noise levels. The annealed view zooms out while $\sigma$ is large. Chart: right-side fraction over steps; the blue band is the exact split of the annealed sampler's current level. "All parameters" opens every setting; a warning appears when the step size is large or unstable. |
 | §5 Seeds | Repeats §4 for seeds $1..R$ and reports mean ± std of the final right-side fraction next to the exact value. |
 
@@ -145,12 +148,16 @@ Key details:
   curvature of $-\log p_\sigma$ is at most $1/(s^2+\sigma^2)$).
 - **Crossings** (§2) are counted with hysteresis: a particle must pass $x_1 = \pm d/4$ on the other side, so
   jitter around $x_1 = 0$ is not counted.
-- **The §3 chart** is computed, not fitted: split and barrier of $p_\sigma$ on a log grid of $\sigma$.
+- **The §3 chart** is computed, not fitted: split and barrier of $p_\sigma$ on a log grid of $\sigma$. The line
+  between the two phases is the largest $\sigma$ at which the exact split is within 0.01 of $p_{\text{data}}$'s
+  ($\sigma \approx 2.1$ by default, where the split is 0.790 and the barrier 2.4 nats); the labels are recomputed
+  when the target changes.
 - **Tests** (`npm test`, Node ≥ 18): score vs. finite differences of $\log p_\sigma$; $p_\sigma$ and its marginal
   integrate to 1; exact right fraction vs. Monte Carlo; posteriors and the $r_R=\tfrac12$ line; noiseless
   Langevin converges to the nearest center; Langevin on a Gaussian reproduces the biased stationary variance
   $v/(1-\eta/2v)$; equal budgets and matching final level of both plans; barrier and split along the ladder; the
-  headline result; slow descent vs. quench in the §3 sandbox.
+  barrier formula $z^2/2+\tfrac12\log(\pi_R/\pi_L)-\log 2$ for three weights; the headline result; slow descent vs.
+  quench in the §3 sandbox.
 
 ## 4. Observations and interpretation
 
@@ -196,7 +203,8 @@ $L=10$, geometric).
 | 0.500 | 0.800 | 10.0 |
 
 The split moves (0.614 → 0.794) while the barrier is below 3 nats, and is final (≥ 0.799) by the time the barrier
-is high. Annealing exploits exactly this ordering.
+is high. Annealing exploits exactly this ordering. On the page it is the two zones of the §3 chart: the dashed line
+sits at $\sigma \approx 2.1$ (split 0.790, barrier 2.4 nats).
 
 Part (3): 500 particles from the left mode, 300 steps at $\sigma=10$, then $\sigma$ lowered geometrically from 10 to
 0.5 over the given number of steps, then 500 steps at $\sigma=0.5$.

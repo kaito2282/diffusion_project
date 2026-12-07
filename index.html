@@ -200,41 +200,32 @@
 
 <!-- ===================================================================== -->
 <section id="annealed">
-  <h2><span class="num">3</span> Why annealing works: settle the split while the door is open</h2>
-  <div class="cols">
-    <div>
-      <p>
-        Annealing uses both levels in sequence: start at a large $\sigma$, where particles move freely, and lower it to a
-        small one, where the target is right. But why would the particles end with the <em>right</em> split rather than
-        the 61% they had at large $\sigma$? The chart answers it with two exact properties of $p_\sigma$, drawn as
-        $\sigma$ decreases from left to right:
-      </p>
-      <ul class="tight">
-        <li><strong>black</strong> — the fraction of $p_\sigma$ on the right: the split the particles <em>should</em> have at
-          that level. It climbs from 0.61 at $\sigma=10$ to 0.80.</li>
-        <li><strong>gray, dashed</strong> — the barrier: how hard crossing is. It climbs from ≈ 0 to 10 nats at $\sigma = 0.5$; the background
-          darkens with it.</li>
-      </ul>
+  <h2><span class="num">3</span> Why annealing works: the split is settled while crossing is still easy</h2>
+  <p>
+    §2 ended in a dilemma. At small $\sigma$ the target is right ($p_\sigma$ puts 80% of its mass on the right), but the
+    particles cannot cross to get there. At large $\sigma$ they cross freely, but the target itself is wrong: $p_{10}$
+    puts only 61% on the right. Annealing starts at a large $\sigma$ and lowers it.
+    <strong>Why should the particles end at 80% instead of keeping the 61% they had at the start?</strong>
+    Because as $\sigma$ goes down, two things change, and the first is over before the second begins:
+  </p>
+  <div class="phases">
+    <div class="phase">
+      <b>① σ from 10 down to ≈ 2: the split moves while crossing is easy.</b>
+      The two blurred bumps pull apart, and the share of $p_\sigma$ on the right climbs from 61% to 79%. The barrier is
+      still below 2.4 nats, so particles keep crossing and the crowd follows the moving target.
     </div>
-    <div>
-      <p>
-        The key fact: <strong>the split is essentially final (0.79 at $\sigma\approx1.9$) while the barrier is still under
-        3 nats.</strong> When the barrier finally gets high, the split no longer needs to change. Crossing stays easy for
-        exactly as long as it is needed.
-      </p>
-      <p>
-        This is not luck. Both curves are set by one number, $z = (d/2)/\sqrt{s^2+\sigma^2}$ — how many standard
-        deviations each mode sits from $x_1 = 0$. The split error is exactly
-        $(\pi_R-\pi_L)\,\Phi(-z) \approx (\pi_R-\pi_L)\,e^{-z^2/2}/(z\sqrt{2\pi})$, and the barrier is
-        $\approx z^2/2$. So the error left to fix shrinks like $e^{-\text{barrier}}$ while the time needed to fix it
-        grows like $e^{+\text{barrier}}$.
-      </p>
-      <p>
-        So the recipe is: start where the barrier is gone, and lower $\sigma$ <em>slowly enough that the particles keep up
-        with the black curve</em> while it is still changing. Try it — you are the noise scheduler.
-      </p>
+    <div class="phase closed">
+      <b>② σ below ≈ 2: crossing stops, but nothing needs to cross.</b>
+      The barrier climbs to 10 nats and crossings die out, but the split is already 79–80%. What is left is to sharpen
+      each bump, and that happens inside each mode, without crossing.
     </div>
   </div>
+  <p>
+    Picture a door between the two modes that closes as $\sigma$ falls: annealing works because the right number of
+    particles has gone through before it shuts. Jump from $\sigma = 10$ straight to $0.5$ (a <em>quench</em>) and phase
+    ① never happens: the particles keep their 61% and find the door already shut. The chart below draws both phases.
+    Try it: you are the noise scheduler.
+  </p>
 
   <div class="panel">
     <div class="controls">
@@ -272,17 +263,35 @@
     </div>
   </div>
   <div class="note">
+    <strong>Reading the chart.</strong> Top: the split. Black is where the particles <em>should</em> be at each
+    $\sigma$ (the exact share of $p_\sigma$ on the right); blue is where they are. Bottom: the barrier from §2. The
+    dashed line at $\sigma \approx 2.1$, where the black curve comes within 0.01 of its final value, divides phase ①
+    (white) from phase ② (gray).<br />
     <strong>Try:</strong>
-    (1) The particles start in the light left mode at $\sigma = 10$. Wait a second: the blue dot climbs to the black
-    curve (≈ 0.61) — at this level the door is open. Now press <em>Anneal slowly</em>: the blue path rides the black
-    curve up to 0.80.
-    (2) <em>Reset</em>, wait for the dot to reach ≈ 0.61 again, and press <em>Quench</em>: the path jumps straight to the
-    right at ≈ 0.61 and stays there — the split of $\sigma = 10$, frozen the moment the door shut.
-    (3) Drag the slider yourself and watch whether the blue path keeps up with the black curve between $\sigma\approx5$
-    and $\sigma\approx1.5$, where the split still changes and the door is still open.
+    (1) At $\sigma = 10$ the blue dot climbs to the black curve (≈ 0.61) within a second: the door is open. Press
+    <em>Anneal slowly</em>. In the white zone the blue path climbs with the black curve; in the gray zone both stay
+    flat. It ends at 0.80.
+    (2) <em>Reset</em>, wait until the dot is back at ≈ 0.61, and press <em>Quench</em>: $\sigma$ skips the white zone,
+    and the path runs flat at 0.61. The particles never got the chance to move.
+    (3) Drag the slider through the white zone faster than the particles can follow: the blue path falls below the
+    black curve, and what is still missing once the barrier is high stays missing (§4 <em>Rushed</em>).
     <span class="dim">Measured (seeds 1–10, 500 particles, 300 steps at σ = 10 first, then 500 steps at σ = 0.5 after
     the descent; <code>node scripts/sandbox.mjs</code>): slow anneal over 1000 steps 0.798 ± 0.015, quench 0.620 ± 0.017.</span>
   </div>
+
+  <details class="why">
+    <summary>Why phase ① is over before phase ② begins: one number sets both curves</summary>
+    <p>
+      Both curves depend on $\sigma$ only through $z = (d/2)/\sqrt{s^2+\sigma^2}$, which counts how many standard
+      deviations separate each mode from $x_1 = 0$, the line between left and right. What the split still lacks is exactly
+      $\pi_R - P_\sigma(x_1&gt;0) = (\pi_R-\pi_L)\,\Phi(-z) \approx (\pi_R-\pi_L)\,e^{-z^2/2}/(z\sqrt{2\pi})$. The
+      barrier is $z^2/2$, because a Gaussian's log-density drops by $z^2/2$ at $z$ standard deviations from its center,
+      plus a constant set by the weights, $\tfrac12\log(\pi_R/\pi_L)-\log 2$, which is zero for 0.2/0.8 (10.00 vs.
+      10.01 nats at $\sigma = 0.5$). So the error left to fix shrinks like $e^{-\text{barrier}}$, while the time needed
+      to fix it grows like $e^{+\text{barrier}}$: by the time crossing is slow, almost nothing is left to move. Both
+      facts are checked in <code>tests/math.test.js</code>.
+    </p>
+  </details>
 
   <h3>From the slider to the algorithm</h3>
   <div class="cols">
@@ -298,8 +307,8 @@
     </div>
     <div>
       <p>
-        The algorithm turns "lower $\sigma$ slowly" into a schedule: a ladder $\sigma_L&gt;\dots&gt;\sigma_1$ (the blue
-        triangles on the chart), $K$ Langevin steps per level, each level starting where the previous one ended. Step sizes
+        The algorithm turns "lower $\sigma$ slowly" into a schedule: a ladder $\sigma_L&gt;\dots&gt;\sigma_1$ (the thumbnails
+        below), $K$ Langevin steps per level, each level starting where the previous one ended. Step sizes
         follow the level, $\eta_\ell\propto\sigma_\ell^2$ — long steps where $p_\sigma$ is smooth, short ones where it is
         sharp (the sandbox's $\eta\propto s^2+\sigma^2$ is the same idea). Within limits: on a Gaussian of variance
         $v$ the update is stable only for $\eta&lt;2v$, and even then its stationary variance is $v/(1-\eta/2v)$, not $v$
@@ -465,8 +474,9 @@
     <div><b>2 · One noise level cannot do it.</b> At small $\sigma$ the target is right but crossing takes a time that grows
       like $e^{\text{barrier}}$ (10 nats here), so particles keep the split they started with. At large $\sigma$ they cross
       constantly, but the target is a blurred $p_\sigma$ with the wrong split (0.61, not 0.80).</div>
-    <div><b>3 · Annealing works because the split settles while the door is open.</b> As $\sigma$ decreases, the split of
-      $p_\sigma$ is essentially final (0.79 at $\sigma\approx1.9$) while the barrier is still under 3 nats. By the time
+    <div><b>3 · Annealing works because the split is settled while crossing is still easy.</b> As $\sigma$ decreases,
+      the split of $p_\sigma$ moves only while $\sigma$ is large (0.61 → 0.79 between $\sigma = 10$ and ≈ 2), where the
+      barrier is below 2.4 nats. Below that the barrier rises to 10 nats, but the split is already final: by the time
       crossing becomes rare, nothing is left to fix.</div>
     <div><b>4 · Lower σ slowly.</b> A quench freezes the split of the level you jumped from (0.62 instead of 0.80 in the
       sandbox; "Too few levels" in §4). Too few steps per level leave the particles behind the black curve ("Rushed").</div>

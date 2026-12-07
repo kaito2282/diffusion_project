@@ -27,7 +27,7 @@ export const PRESETS = [
   {
     label: "σ_L too small",
     patch: { init: "left", sigmaMax: 1.5 },
-    note: "The ladder starts at σ_L = 1.5, where the barrier is already ≈ 4 nats: the door is half closed (see the §3 chart). Annealing fixes the split only partly.",
+    note: "The ladder starts at σ_L = 1.5, already in the gray zone of the §3 chart, where the barrier is ≈ 4 nats. Every particle starts on the left and must cross a half-shut door, so annealing fixes the split only partly.",
   },
   {
     label: "Too few levels",

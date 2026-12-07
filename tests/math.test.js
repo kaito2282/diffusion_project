@@ -160,6 +160,19 @@ test("barrier grows as σ shrinks while the split approaches the weights (§3 ch
   }
 });
 
+test("barrier ≈ z²/2 + ½ log(π_R/π_L) − log 2 for other weights too (zero constant for 0.2/0.8)", () => {
+  // peak ≈ π_R, valley ≈ 2√(π_R π_L) e^{−z²/2} (both up to the same normalization);
+  // the valley's offset from x₁ = 0 adds (½ log(π_L/π_R))²/(2z²) ≤ 0.08 here
+  for (const wRight of [0.5, 0.8, 0.9]) {
+    const m = twoModeMixture({ sep: 10, std: 1, wRight });
+    for (const sigma of [0.5, 1, 1.5]) {
+      const z = 5 / Math.sqrt(1 + sigma * sigma);
+      const pred = (z * z) / 2 + 0.5 * Math.log(wRight / (1 - wRight)) - Math.log(2);
+      assert.ok(Math.abs(barrierHeight(perturb(m, sigma)) - pred) < 0.12, `π=${wRight} σ=${sigma}`);
+    }
+  }
+});
+
 test("§3 sandbox: a slow descent follows the split, a quench freezes it", () => {
   const run = (seed, descent) => {
     const { xs, ys } = initialParticles("left", 300, seed, mix);

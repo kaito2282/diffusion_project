@@ -3,8 +3,8 @@
 //
 //   §1 sections/explorer.js  the score of the perturbed mixture
 //   §2 sections/single.js    Langevin at one noise level: stuck or blurred
-//   §3 sections/anneal.js    "you are the noise scheduler" + the split/barrier chart
-//   §4 sections/compare.js   the final test, side by side (+ the §3 ladder)
+//   §3 sections/anneal.js    "you are the noise scheduler" + the two-phase chart
+//   §4 sections/compare.js   the final test, side by side (+ the ladder figure in §3)
 //   §5 sections/seeds.js     repeated seeds
 //
 // All math lives in src/math and src/samplers.
@@ -17,7 +17,6 @@ import * as compare from "./sections/compare.js";
 import * as seeds from "./sections/seeds.js";
 
 const TARGET = new Set(["sep", "std", "wRight"]);
-const LADDER = new Set(["L", "sigmaMax", "sigmaMin", "ladder"]);
 
 onChange((keys) => {
   const has = (set) => keys.some((k) => set.has(k));
@@ -29,7 +28,6 @@ onChange((keys) => {
 
   if (has(TARGET) || keys.includes("annealInit")) anneal.reset();
   else if (keys.includes("sigmaAnneal")) anneal.onSigma();
-  else if (has(LADDER)) anneal.draw(); // ladder ticks on the §3 chart
 
   if (has(compare.KEYS)) {
     compare.onParams();
@@ -61,6 +59,6 @@ if (window.renderMathInElement) {
 bindInputs();
 explorer.init();
 single.init();
-compare.init(); // before anneal: the §3 chart shows the §4 ladder
 anneal.init();
+compare.init();
 seeds.init();

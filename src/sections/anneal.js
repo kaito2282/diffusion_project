@@ -1,8 +1,9 @@
 // §3 — "You are the noise scheduler". 500 particles run Langevin continuously
-// at whatever σ the slider says. Their right-side fraction is traced on top of
-// the exact curves of §3 (split and barrier of p_σ versus σ): lowered slowly,
-// the particles follow the exact split; lowered at once (a quench), the split
-// freezes where the barrier closed.
+// at whatever σ the slider says. Their right-side fraction is traced on the
+// two-phase chart (exact split and barrier of p_σ versus σ): lowered slowly,
+// the particles follow the exact split while it still moves (large σ, low
+// barrier); lowered at once (a quench), they keep the split of σ = 10 and meet
+// a barrier they can no longer cross.
 
 import { state, set } from "../ui/state.js";
 import { RNG } from "../math/rng.js";
@@ -10,7 +11,7 @@ import { perturb, rightFraction, barrierHeight } from "../math/gmm.js";
 import { langevinStep, safeStep, fractionRight, initialParticles } from "../samplers/langevin.js";
 import { COLORS, View, fitCanvas, drawHeatmap, drawParticles, drawAxesOverlay, label, halfWidthFor } from "../viz/canvas.js";
 import { splitChart } from "../viz/plots.js";
-import { $, mixture, plans, Animator } from "./common.js";
+import { $, mixture, Animator } from "./common.js";
 
 const N = 500;
 const STEPS_PER_FRAME = 5;
@@ -72,7 +73,8 @@ export function draw() {
     mix,
     trail: sb.trail,
     current: { s: sigma, f: frac },
-    ladder: plans().annealed.map((p) => p.sigma),
+    sTop: SIGMA_TOP,
+    sEnd: SIGMA_END,
     goal: rightFraction(perturb(mix, 0)),
   });
 
