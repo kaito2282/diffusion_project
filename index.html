@@ -53,8 +53,9 @@
       </p>
       $$p_{\text{data}}(x) = (1-\pi)\,\mathcal N(x;\mu_L, s^2 I) + \pi\,\mathcal N(x;\mu_R, s^2 I).$$
       <p>
-        Default: $d=10$, $s=1$, $\pi=0.8$. A correct sampler puts <strong>80% of its samples on the right</strong>;
-        that fraction is how every sampler on this page is graded.
+        Default: $d=10$, $s=1$, $\pi=0.8$. A correct sampler puts <strong>80% of its samples on the right</strong>
+        ($x_1 &gt; 0$, the right mode) and 20% on the left. That share, the <em>split</em>, is the one number every
+        sampler on this page is graded by: count the particles with $x_1 &gt; 0$ and divide by their number.
       </p>
     </div>
     <div>
@@ -160,7 +161,7 @@
         <p class="hint">Or click the plot to drop all particles at one point.</p>
       </fieldset>
       <div class="stat-grid">
-        <div class="hero fixed"><span class="stat" id="single-right">–</span><span>on the right now</span></div>
+        <div class="hero fixed"><span class="stat" id="single-right">–</span><span>of the particles are on the right (x₁ &gt; 0) now</span></div>
         <div><span class="stat" id="single-psigma">–</span><span>p<sub>σ</sub> puts on the right<br />(where this level leads)</span></div>
         <div><span class="stat" id="single-goal">–</span><span>p<sub>data</sub> puts on the right<br />(the goal)</span></div>
         <div><span class="stat" id="single-barrier">–</span><span>barrier (nats)</span></div>
@@ -250,8 +251,8 @@
           "Anneal slowly" lowers $\sigma$ from 10 to 0.5 over 1000 steps. <span id="anneal-mode" class="mode"></span></p>
       </fieldset>
       <div class="stat-grid">
-        <div class="hero annealed"><span class="stat" id="anneal-right">–</span><span>on the right now</span></div>
-        <div><span class="stat" id="anneal-psigma">–</span><span>p<sub>σ</sub> puts on the right</span></div>
+        <div class="hero annealed"><span class="stat" id="anneal-right">–</span><span>of the particles are on the right (x₁ &gt; 0) now</span></div>
+        <div><span class="stat" id="anneal-psigma">–</span><span>p<sub>σ</sub> puts on the right<br />(where they should be now)</span></div>
         <div><span class="stat" id="anneal-sigma">–</span><span>σ now</span></div>
         <div><span class="stat" id="anneal-barrier">–</span><span>barrier (nats)</span></div>
         <div><span class="stat" id="anneal-steps">–</span><span>steps</span></div>
