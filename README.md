@@ -13,18 +13,18 @@ closed-form expressions; no network is trained.
 
 ## 1. Topic and mathematical background
 
-**Target and noise.** $p_{\text{data}} = \pi_L\,\mathcal N(\mu_L, s^2 I) + \pi_R\,\mathcal N(\mu_R, s^2 I)$ with
+**Target and noise.** $p_{\text{data}} = \pi_L\thinspace\mathcal N(\mu_L, s^2 I) + \pi_R\thinspace\mathcal N(\mu_R, s^2 I)$ with
 $\mu_{L,R} = (\mp d/2, 0)$, $\pi_R = \pi$, $\pi_L = 1-\pi$ (default $d = 10$, $s = 1$, $\pi = 0.8$). Adding Gaussian
-noise of scale $\sigma$ gives $p_\sigma = \sum_k \pi_k\,\mathcal N(\mu_k, (s^2+\sigma^2)I)$, whose score is known in
+noise of scale $\sigma$ gives $p_\sigma = \sum_k \pi_k\thinspace\mathcal N(\mu_k, (s^2+\sigma^2)I)$, whose score is known in
 closed form and stands in for a trained score network:
 
-$$\nabla \log p_\sigma(x) = \sum_k r_k(x)\,\frac{\mu_k - x}{s^2+\sigma^2},\qquad r_k(x) = \frac{\pi_k\,\mathcal N(x;\mu_k,(s^2+\sigma^2)I)}{p_\sigma(x)}.$$
+$$\nabla \log p_\sigma(x) = \sum_k r_k(x)\thinspace\frac{\mu_k - x}{s^2+\sigma^2},\qquad r_k(x) = \frac{\pi_k\thinspace\mathcal N(x;\mu_k,(s^2+\sigma^2)I)}{p_\sigma(x)}.$$
 
 Inside a well-separated mode $r_k \approx 1$, so the score there reduces to $(\mu_k - x)/(s^2+\sigma^2)$ and does
 **not depend on the weights**: it locates the modes but carries no information about their mass. Samplers are
 compared by their **split**, the fraction of samples with $x_1 > 0$ (0.8 for the default target).
 
-**Langevin dynamics** $x \leftarrow x + \eta\,\nabla\log p_\sigma(x) + \sqrt{2\eta}\,\epsilon$,
+**Langevin dynamics** $x \leftarrow x + \eta\thinspace\nabla\log p_\sigma(x) + \sqrt{2\eta}\thinspace\epsilon$,
 $\epsilon \sim \mathcal N(0, I)$, samples $p_\sigma$ as $\eta \to 0$ and the number of steps grows (lecture 2).
 Correcting the weights, however, requires particles to cross between the modes, and the expected crossing time
 grows like $e^{\text{barrier}}$ (Kramers' law). The **barrier** is the drop in $\log p_\sigma$ from the lighter
@@ -44,7 +44,7 @@ barrier is still below 1 nat ($\sigma \gtrsim 2.1$); beyond 1 nat, less than 0.0
 (jumping straight to a small $\sigma$) freezes the split of the level it starts from.
 
 **Annealed Langevin dynamics** (lecture 2). For noise levels $\sigma_L > \dots > \sigma_1$, run $K$ Langevin steps
-on each $p_{\sigma_\ell}$ in turn with $\eta_\ell = \delta\,\sigma_\ell^2/\sigma_1^2$, starting each level from the
+on each $p_{\sigma_\ell}$ in turn with $\eta_\ell = \delta\thinspace\sigma_\ell^2/\sigma_1^2$, starting each level from the
 particles of the previous one. On a Gaussian of variance $v$ the update is stable only for $\eta < 2v$; here this
 requires $\eta_\ell < 2(s^2+\sigma_\ell^2)$, which is tightest at the top level.
 
@@ -83,7 +83,7 @@ scripts/*.mjs              reproduce the tables below (node scripts/sandbox.mjs,
 - **Fair comparison.** Both samplers start from the same points, draw the same noise (same seed, same order), end
   at $\sigma_1$ with $\eta = \delta$, and use $L \cdot K$ score evaluations. Both are graded against the exact split
   of $p_{\sigma_1}$.
-- **Step sizes.** §2 and §3 use $\eta = 0.1\,(s^2+\sigma^2)$; §4 uses $\eta_\ell = \delta\sigma_\ell^2/\sigma_1^2$ and
+- **Step sizes.** §2 and §3 use $\eta = 0.1\thinspace(s^2+\sigma^2)$; §4 uses $\eta_\ell = \delta\sigma_\ell^2/\sigma_1^2$ and
   warns near the stability limit.
 - **Reference curves.** The §3 chart evaluates the exact split and barrier of $p_\sigma$ on a grid of $\sigma$.
 - **Tests** check the score against finite differences, the normalization of $p_\sigma$, the split against Monte
@@ -96,7 +96,7 @@ All runs use the exact score and, unless stated otherwise, the default target. V
 deviation over seeds 1–10.
 
 **One noise level** (`node scripts/sandbox.mjs`). 400 particles start in the lighter (left) mode and run 2000
-steps at a fixed $\sigma$ with $\eta = 0.1\,(s^2+\sigma^2)$.
+steps at a fixed $\sigma$ with $\eta = 0.1\thinspace(s^2+\sigma^2)$.
 
 | σ | exact split of $p_\sigma$ | split reached | crossings per particle |
 |---|---|---|---|
