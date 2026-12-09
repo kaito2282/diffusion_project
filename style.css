@@ -163,6 +163,10 @@ h3.annealed { color: var(--annealed); }
 .warn.bad { color: var(--bad); font-weight: 600; }
 .note { background: var(--soft); border-left: 3px solid var(--accent); padding: 10px 14px; font-size: 15px; max-width: 1000px; margin: 12px 0; }
 .note .changes { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
+/* "Try" lists: one short line per thing to click */
+ul.try { background: var(--soft); border-left: 3px solid var(--accent); margin: 12px 0; padding: 10px 16px 10px 34px; font-size: 15px; max-width: 1000px; }
+ul.try li { margin: 4px 0; }
+.cols > ul.try { margin-top: 0; }
 .legend { font-size: 13px; color: var(--muted); }
 
 .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

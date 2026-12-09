@@ -26,19 +26,15 @@
   <p class="kicker">Mathematical Principles of Diffusion Models · Fall 2026 · Interactive project</p>
   <h1>Sampling in Score-Based Models:<br />Langevin vs. Annealed Langevin</h1>
   <p class="lede">
-    Suppose we know the score $\nabla_x \log p(x)$ <em>exactly</em>, everywhere. Langevin dynamics needs nothing
-    else to sample $p$ — given infinitely many, infinitely small steps. With a finite budget and well-separated modes,
-    it fails in a specific way: from a start that covers every mode, it finds them all but gets their
-    <strong>weights</strong> wrong. This is the toy problem Song &amp;
-    Ermon (2019, §3.2.2 and Fig. 3) used to motivate annealing — two Gaussians with weights 1/5 and 4/5, sampled with
-    the exact score. This page builds up, step by step, why Langevin fails on it and why annealing over noise levels
-    fixes it — then puts both samplers to a fair test.
+    Give Langevin dynamics the <em>exact</em> score of a two-mode mixture: in a finite run it finds both modes but
+    gets their <strong>weights</strong> wrong. Annealing over noise levels gets them right. Why? This is the toy
+    problem Song &amp; Ermon (2019, Fig. 3) used to motivate annealing.
   </p>
   <div class="roadmap">
-    <a href="#score"><b>1 · Score</b>Inside each mode it points to that mode; the weights barely enter it.</a>
-    <a href="#langevin"><b>2 · One noise level</b>Small σ: crossing between modes is too slow. Large σ: it moves freely, toward a blurred target.</a>
-    <a href="#annealed"><b>3 · Why annealing works</b>The split settles while crossing is still easy. Lower σ yourself.</a>
-    <a href="#compare"><b>4–5 · Final test</b>Same start, same noise, same budget — side by side, over many seeds.</a>
+    <a href="#score"><b>1 · Score</b>Points to the modes; inside a mode, the weight drops out.</a>
+    <a href="#langevin"><b>2 · One noise level</b>Small σ: stuck. Large σ: blurred.</a>
+    <a href="#annealed"><b>3 · Why annealing works</b>The split settles before crossing gets hard.</a>
+    <a href="#compare"><b>4–5 · Final test</b>Same start, noise and budget; many seeds.</a>
   </div>
 </header>
 
@@ -48,32 +44,17 @@
   <h2><span class="num">1</span> The score of a noisy Gaussian mixture</h2>
   <div class="cols">
     <div>
-      <p>
-        The target $p_{\text{data}}$ has two Gaussian modes on the horizontal axis, at
-        $\mu_L = (-d/2, 0)$ and $\mu_R = (d/2, 0)$, with spread $s$ and weights $1-\pi$ (left) and $\pi$ (right),
-        called $\pi_L$ and $\pi_R$ below:
-      </p>
-      $$p_{\text{data}}(x) = (1-\pi)\,\mathcal N(x;\mu_L, s^2 I) + \pi\,\mathcal N(x;\mu_R, s^2 I).$$
-      <p>
-        Default: $d=10$, $s=1$, $\pi=0.8$. A correct sampler puts <strong>80% of its samples on the right</strong>
-        ($x_1 &gt; 0$, the right mode) and 20% on the left. That share, the <em>split</em>, is the one number every
-        sampler on this page is graded by: count the particles with $x_1 &gt; 0$ and divide by their number.
-      </p>
+      <p>Target: two Gaussians at $\mu_{L,R} = (\mp d/2, 0)$ with weights $\pi_L = 1-\pi$ and $\pi_R = \pi$:</p>
+      $$p_{\text{data}}(x) = \pi_L\,\mathcal N(x;\mu_L, s^2 I) + \pi_R\,\mathcal N(x;\mu_R, s^2 I).$$
+      <p>Default $d=10$, $s=1$, $\pi=0.8$: a correct sampler puts <strong>80% of its samples on the right</strong>
+        ($x_1&gt;0$). This share, the <em>split</em>, grades every sampler on the page.</p>
     </div>
     <div>
-      <p>
-        Adding noise, $\tilde x = x + \sigma\epsilon$, blurs each mode into $\mathcal N(\mu_k,(s^2+\sigma^2)I)$.
-        The score of the blurred density $p_\sigma$ is exact — it stands in for a trained network $s_\phi(\tilde x,\sigma)$:
-      </p>
+      <p>Noise $\tilde x = x+\sigma\epsilon$ blurs each mode to variance $s^2+\sigma^2$. The exact score of $p_\sigma$
+        stands in for a trained network:</p>
       $$\nabla\log p_\sigma(\tilde x) = \sum_k r_k(\tilde x)\,\frac{\mu_k-\tilde x}{s^2+\sigma^2}$$
-      <p>
-        Each term points to one mode. $r_k(\tilde x)$ = probability that $\tilde x$ came from mode $k$.
-        When the modes are well apart, $r_k\approx 1$ inside mode $k$ (for the default target this holds for
-        $\sigma \lesssim 2$): the score there is just "go to this mode's center", and <strong>the weight $\pi_k$ drops out</strong> ("the score …
-        does not depend on $\pi$", Song &amp; Ermon 2019). The weights only move the line $r_R=\tfrac12$, and with it the
-        valley where the arrows switch direction. At large $\sigma$ the blurred modes overlap, and the weights shape
-        the whole field.
-      </p>
+      <p>$r_k$ = probability that $\tilde x$ came from mode $k$. Inside a mode $r_k\approx 1$: the score says "go to
+        this mode's center", and <strong>the weight $\pi_k$ drops out</strong>.</p>
     </div>
   </div>
 
@@ -101,16 +82,19 @@
       <canvas id="slice" class="strip"></canvas>
     </div>
   </div>
-  <div class="note">
-    <strong>Try:</strong>
-    (a) At the default $\sigma = 1$, move $\pi$ from 0.2 to 0.8: only the dashed line $r_R=\tfrac12$ shifts; the
-    arrows inside each mode stay put. (b) Hover in the valley at $\sigma=0.5$: the arrows point <em>away</em> from it,
-    back into the modes. Nothing in the score pushes a particle across. (c) The lower plot is $\log p_\sigma$ along the
-    axis. The <em>barrier</em> (the bracket) is how far it drops from the lower peak, the lighter mode's, to the valley:
-    the climb a particle in the lighter mode must make by chance to move the split. Raise $\sigma$: the valley fills in
-    and the barrier shrinks, until the two peaks merge into one, at $\sigma \approx 3.2$ for the default target, and
-    there is no barrier at all.
-  </div>
+  <ul class="try">
+    <li><b>Move π</b> (at σ = 1): only the dashed line $r_R=\tfrac12$ moves; the arrows inside each mode stay put.</li>
+    <li><b>Hover in the valley</b> at σ = 0.5: the arrows point back into the modes. Nothing pushes a particle across.</li>
+    <li><b>The bracket</b> in the lower plot is the <em>barrier</em>: how far $\log p_\sigma$ drops from the lighter
+      mode's peak to the valley. Raise σ: it shrinks to 0 at σ ≈ 3.2, where the two peaks merge.</li>
+  </ul>
+  <details class="why">
+    <summary>When exactly does the weight drop out?</summary>
+    <p>$r_k\approx1$ inside mode $k$ holds while the blurred modes are well apart: for the default target,
+      $\sigma\lesssim 2$ ("the score … does not depend on $\pi$", Song &amp; Ermon 2019, §3.2.2). The weights then only
+      move the line $r_R=\tfrac12$, at $x_1^\star=-(s^2+\sigma^2)\log(\pi_R/\pi_L)/d$, and with it the valley where
+      the arrows switch direction. At large $\sigma$ the blurred modes overlap, and the weights shape the whole field.</p>
+  </details>
 </section>
 
 <!-- ===================================================================== -->
@@ -118,29 +102,18 @@
   <h2><span class="num">2</span> One noise level: stuck or blurred</h2>
   <div class="cols">
     <div>
-      <p>Langevin dynamics climbs the score and adds scaled Gaussian noise. One step moves a point $x$ of the plane:</p>
-      $$x \leftarrow x + \underbrace{\eta\, \nabla\log p_\sigma(x)}_{\text{climb}} + \underbrace{\sqrt{2\eta}\,\epsilon}_{\text{shake}}, \qquad \epsilon\sim\mathcal N(0,I)\ \text{fresh at every step}.$$
-      <p>
-        Without the shake it is gradient ascent and parks every particle on the peak on its side of the valley. With both
-        terms as written it is the Euler–Maruyama discretization of $dx = \nabla\log p_\sigma\,dt + \sqrt2\,dw$, whose
-        stationary law is $p_\sigma$: run long enough at one $\sigma$, the particles are distributed as $p_\sigma$ (up to a
-        small step-size bias) — <strong>not as $p_{\text{data}}$</strong>. And "long enough" is the catch: the convergence guarantee "names the
-        equilibrium, not the time to reach it" (lecture 2, slide 14).
-      </p>
+      <p>One Langevin step climbs the score and shakes:</p>
+      $$x \leftarrow x + \underbrace{\eta\, \nabla\log p_\sigma(x)}_{\text{climb}} + \underbrace{\sqrt{2\eta}\,\epsilon}_{\text{shake}}, \qquad \epsilon\sim\mathcal N(0,I).$$
+      <p>Run long enough, the particles follow $p_\sigma$ — <strong>not $p_{\text{data}}$</strong>. And "long enough"
+        can be very long.</p>
     </div>
     <div>
-      <p>So one level faces two questions:</p>
+      <p>So one noise level faces two questions:</p>
       <ul class="tight">
-        <li><strong>Is $p_\sigma$ the right answer?</strong> Only if $\sigma$ is small; otherwise it is a blurred
-          $p_{\text{data}}$ with a different split between the two sides.</li>
-        <li><strong>Can the particles get there in time?</strong> To fix the weights they must cross the valley,
-          climbing the barrier of §1 by chance. The waiting time grows roughly like $e^{\text{barrier}}$, so this is
-          fast only if $\sigma$ is large.</li>
+        <li><strong>Is $p_\sigma$ the right target?</strong> Only for small $\sigma$.</li>
+        <li><strong>Can the particles cross in time?</strong> Crossing takes a time $\sim e^{\text{barrier}}$: fast only
+          for large $\sigma$.</li>
       </ul>
-      <p>
-        Below, 400 particles run Langevin at the $\sigma$ you choose, with step $\eta = 0.1\,(s^2+\sigma^2)$
-        (small enough that the discretization error is minor). Eight are highlighted with their paths.
-      </p>
     </div>
   </div>
 
@@ -185,66 +158,58 @@
   </div>
 
   <div class="cols top">
-    <div class="note">
-      <strong>Try:</strong> each $\sigma$ gets a look of 2000 steps, and then the run pauses (the budget of the table).
-      Start in the left mode at $\sigma = 0.5$: the traces stay in the lower band and only about 2% of the particles
-      cross, although $p_\sigma$ wants 80% on the right. Press <em>▶ Keep going</em> and they keep trickling across:
-      crossing is rare, not impossible. About 7 particles cross in the first 2000 steps, and fewer later as the left
-      mode empties; after 60,000 steps only 41% are on the right, while the samplers of §4 get 1000 steps in all.
-      Set $\sigma = 10$: particles cross constantly and the right side settles around 61% (give or take a few points of
-      counting noise), which is what $p_\sigma$ says but not what $p_{\text{data}}$ says, and the histogram is one
-      broad bump. In between ($\sigma = 2$) the split comes out nearly right, but each mode is more than twice too wide.
-      Turn the noise off: every particle stops on the peak on its side of the valley.
-    </div>
+    <ul class="try">
+      <li><b>σ = 0.5</b>, start left: about 2% reach the right in 2000 steps, though $p_\sigma$ wants 80%.
+        <em>▶ Keep going</em>: still only 41% after 60,000 steps.</li>
+      <li><b>σ = 10</b>: constant crossing, but the split settles near 61%: the target itself is wrong.</li>
+      <li><b>σ = 2</b>: the split is nearly right, but each mode is twice too wide.</li>
+    </ul>
     <div>
       <table class="dilemma">
         <thead><tr><th></th><th>small σ (0.5)</th><th>large σ (10)</th></tr></thead>
         <tbody>
-          <tr><td>$p_\sigma$ vs. $p_{\text{data}}$</td><td>nearly the same: 80% right, modes 12% wider</td><td>one broad bump, 61% right</td></tr>
+          <tr><td>target $p_\sigma$</td><td>≈ $p_{\text{data}}$: 80% right</td><td>blurred: 61% right</td></tr>
           <tr><td>barrier</td><td>8.6 nats</td><td>0 (one peak)</td></tr>
-          <tr><td>crossings per particle, 2000 steps</td><td>0.02</td><td>≈ 140</td></tr>
-          <tr><td>right side after 2000 steps</td><td>2% (from the left mode)</td><td>61%</td></tr>
+          <tr><td>right side after 2000 steps</td><td>2%</td><td>61%</td></tr>
           <tr><td>right side after 60,000 steps</td><td>41%</td><td>63%</td></tr>
           <tr class="verdict"><td></td><td>right target, can't reach it in time</td><td>reaches its target — the wrong one</td></tr>
         </tbody>
       </table>
-      <p class="readout">Means over seeds 1–10, 400 particles from the left mode, η = 0.1(s²+σ²):
-        <code>node scripts/sandbox.mjs</code>. One seed scatters by about ±3 points, so 61% and 63% agree.</p>
+      <p class="readout">400 particles from the left mode, means over 10 seeds (<code>node scripts/sandbox.mjs</code>);
+        one seed scatters by about ±3 points.</p>
     </div>
   </div>
+  <details class="why">
+    <summary>More: what the update converges to, and how fast</summary>
+    <p>Without the shake the update is gradient ascent: untick the noise term and every particle stops on the peak on
+      its side of the valley. With it, it is the Euler–Maruyama discretization of $dx = \nabla\log p_\sigma\,dt +
+      \sqrt2\,dw$, whose stationary law is $p_\sigma$, up to a small step-size bias (on a Gaussian of variance $v$ the
+      update is stable only for $\eta&lt;2v$ and its stationary variance is $v/(1-\eta/(2v))$). The guarantee "names
+      the equilibrium, not the time to reach it" (lecture 2, slide 14). Here $\eta = 0.1\,(s^2+\sigma^2)$, and each
+      $\sigma$ gets a look of 2000 steps before the run pauses. At $\sigma = 0.5$ about 7 of the 400 particles cross in
+      the first 2000 steps (0.02 per particle; about 140 at $\sigma = 10$), fewer later as the left mode empties.</p>
+  </details>
 </section>
 
 <!-- ===================================================================== -->
 <section id="annealed">
   <h2><span class="num">3</span> Why annealing works: the split is settled while crossing is still easy</h2>
-  <p>
-    §2 ended in a dilemma. At small $\sigma$ the target is right ($p_\sigma$ puts 80% of its mass on the right), but the
-    particles cross too rarely to get there in time. At large $\sigma$ they cross freely, but the target itself is
-    wrong: $p_{\sigma=10}$ puts only 61% on the right. Annealing starts at a large $\sigma$ and lowers it.
-    <strong>Why should the particles end at 80% instead of keeping the 61% they had at the start?</strong>
-    Because as $\sigma$ goes down, two things change, and not at the same time: the split finishes moving while
-    crossing is still easy, and crossing gets hard only after that.
-  </p>
+  <p>Annealing starts at $\sigma = 10$, where $p_\sigma$ puts only 61% on the right, and lowers $\sigma$.
+    <strong>Why do the particles end at 80%?</strong> Because the split finishes moving <em>before</em> crossing gets
+    hard:</p>
   <div class="phases">
     <div class="phase">
-      <b>① σ from 10 down to ≈ 2.1: the split moves while crossing is easy.</b>
-      The share of $p_\sigma$ on the right climbs from 61% to 79%. Down to $\sigma \approx 3.2$, $p_\sigma$ is a single
-      bump with no valley at all; below that it splits in two, but the barrier stays under 1 nat until
-      $\sigma \approx 2.1$. Particles keep crossing, and the crowd follows the moving target.
+      <b>① σ 10 → 2.1: the split moves while crossing is easy.</b>
+      $p_\sigma$'s split climbs 61% → 79%, and the barrier stays under 1 nat (0 above σ ≈ 3.2). The particles cross
+      and follow.
     </div>
     <div class="phase closed">
-      <b>② σ below ≈ 2.1: crossing becomes rare, but only 0.01 is left to move.</b>
-      The barrier climbs from 1 to 8.6 nats and crossings become rare (§2 measures about 7 per particle per 2000 steps
-      at σ = 2, 0.5 at σ = 1, 0.02 at σ = 0.5), but the split is already 79–80%. What is left is to sharpen each bump,
-      and that happens inside each mode, without crossing.
+      <b>② σ below 2.1: crossing becomes rare, but only 0.01 is left.</b>
+      The barrier climbs to 8.6 nats. What remains is sharpening each mode, which needs no crossing.
     </div>
   </div>
-  <p>
-    Picture a door between the two modes that closes as $\sigma$ falls: annealing works because the right number of
-    particles has gone through before it shuts. Jump from $\sigma = 10$ straight to $0.5$ (a <em>quench</em>) and phase
-    ① never happens: the particles keep their 61% and find the door almost shut. The chart below draws both phases.
-    Try it: you are the noise scheduler.
-  </p>
+  <p>A door that closes as $\sigma$ falls: enough particles go through before it shuts. A <em>quench</em> (10 → 0.5 at
+    once) skips phase ① and keeps 61%. Try it: you are the noise scheduler.</p>
 
   <div class="panel">
     <div class="controls">
@@ -265,8 +230,8 @@
             <option value="left">all in the left (light) mode</option>
             <option value="uniform">uniform on [−8, 8]²</option>
           </select></label>
-        <p class="hint">500 particles; each step is Langevin at the current $\sigma$ with $\eta = 0.1(s^2+\sigma^2)$.
-          "Anneal slowly" lowers $\sigma$ from where it is to 0.5, geometrically, over 1000 steps. <span id="anneal-mode" class="mode"></span></p>
+        <p class="hint">500 particles, Langevin at the current σ. <em>Anneal slowly</em>: σ → 0.5, geometrically,
+          over 1000 steps. <span id="anneal-mode" class="mode"></span></p>
       </fieldset>
       <div class="stat-grid">
         <div class="hero annealed"><span class="stat" id="anneal-right">–</span><span>of the particles are on the right (x₁ &gt; 0) now</span></div>
@@ -281,23 +246,13 @@
       <canvas id="anneal-plane" class="plane r3"></canvas>
     </div>
   </div>
-  <div class="note">
-    <strong>Reading the chart.</strong> Top: the split. Black is where the particles <em>should</em> be at each
-    $\sigma$ (the exact share of $p_\sigma$ on the right); blue is where they are. Bottom: the barrier of §1. The
-    dashed line at $\sigma \approx 2.1$, where the black curve comes within 0.01 of its final value, divides phase ①
-    (white) from phase ② (gray).<br />
-    <strong>Try:</strong>
-    (1) At $\sigma = 10$ the blue dot climbs to the black curve (≈ 0.61) within a second: the door is open. Press
-    <em>Anneal slowly</em>. In the white zone the blue path climbs with the black curve; in the gray zone both stay
-    nearly flat. It ends near 0.80.
-    (2) <em>Reset</em>, wait until the dot is back at ≈ 0.61, and press <em>Quench</em>: $\sigma$ skips the white zone,
-    and the path runs flat near 0.61. The particles never got the chance to move.
-    (3) Drag the slider through the white zone faster than the particles can follow: the blue path falls below the
-    black curve, and what is still missing once the barrier is high is made up only slowly, if at all
-    (§4 <em>Rushed</em>).
-    <span class="dim">Measured (seeds 1–10, 500 particles, 300 steps at σ = 10 first, then 500 steps at σ = 0.5 after
-    the descent; <code>node scripts/sandbox.mjs</code>): slow anneal over 1000 steps 0.798 ± 0.015, quench 0.620 ± 0.017.</span>
-  </div>
+  <ul class="try">
+    <li><b>The chart:</b> black = where the particles should be (exact split of $p_\sigma$), blue = where they are;
+      bottom = the barrier. The dashed line splits phase ① (white) from ② (gray).</li>
+    <li><b>Anneal slowly:</b> blue follows black through the white zone, both flatten in the gray one; it ends near 0.80.</li>
+    <li><b>Reset</b>, wait for ≈ 0.61, then <b>Quench</b>: the path stays near 0.61.</li>
+    <li><b>Drag σ down fast:</b> blue falls behind black and cannot catch up once the barrier is high (§4 <em>Rushed</em>).</li>
+  </ul>
 
   <details class="why">
     <summary>Why the split settles before crossing gets hard: one number sets both curves</summary>
@@ -314,6 +269,8 @@
       $e^{+\text{barrier}}$. For the default target, 0.01 is left at 1 nat (the dashed line), 0.001 at 3 nats and
       0.0001 at 5 nats: by the time crossing is slow, almost nothing is left to move. <code>tests/math.test.js</code>
       checks the split formula to $10^{-12}$ and the barrier formula to within 0.1 nats for $\sigma \le 2$.
+      Measured over seeds 1–10 (500 particles, <code>node scripts/sandbox.mjs</code>): a slow anneal over 1000 steps
+      ends at 0.798 ± 0.015, a quench at 0.620 ± 0.017.
     </p>
   </details>
 
@@ -330,41 +287,31 @@
       </div>
     </div>
     <div>
-      <p>
-        The algorithm turns "lower $\sigma$ slowly" into a schedule: a ladder $\sigma_L&gt;\dots&gt;\sigma_1$ (the thumbnails
-        below), $K$ Langevin steps per level, each level starting where the previous one ended. Step sizes
-        follow the level, $\eta_\ell\propto\sigma_\ell^2$ — long steps where $p_\sigma$ is smooth, short ones where it is
-        sharp (the sandbox's $\eta\propto s^2+\sigma^2$ is the same idea). Within limits: on a Gaussian of variance
-        $v$ the update is stable only for $\eta&lt;2v$, and even then its stationary variance is $v/(1-\eta/(2v))$, not $v$
-        (checked in <code>tests/math.test.js</code>).
-      </p>
-      <p>
-        Each way of rushing the slider is a way a schedule fails, and §4 has a scenario for each:
-        start too low (<em>σ_L too small</em>), jump (<em>Too few levels</em>), too few steps per level (<em>Rushed</em>),
-        steps too long (<em>δ too large</em>). As lecture 2 puts it (slide 45), the schedule is "chosen, not derived":
-        nothing guarantees the chain has reached $p_{\sigma_\ell}$ before the next level starts. On the chart, that is
-        the blue path falling below the black curve.
-      </p>
+      <ul class="tight">
+        <li>A ladder $\sigma_L&gt;\dots&gt;\sigma_1$ (below), $K$ steps per level, each level starting where the last
+          one ended.</li>
+        <li>$\eta_\ell\propto\sigma_\ell^2$: long steps where $p_\sigma$ is smooth, short where it is sharp. Stable only
+          while $\eta_\ell &lt; 2(s^2+\sigma_\ell^2)$.</li>
+        <li>The schedule is "chosen, not derived" (lecture 2, slide 45). Each way to rush it is a §4 scenario:
+          <em>σ_L too small</em>, <em>Too few levels</em>, <em>Rushed</em>, <em>δ too large</em>.</li>
+      </ul>
     </div>
   </div>
   <canvas id="ladder" class="ladder"></canvas>
-  <p class="legend">The §4 ladder: the $x_1$-marginal of $p_{\sigma_\ell}$ at each level — one bump splitting into two.
-    The highlighted level is where the annealed sampler of §4 is right now.</p>
+  <p class="legend">The §4 ladder: $p_{\sigma_\ell}$ along $x_1$ at each level, one bump splitting into two. The
+    highlighted level is where the §4 annealed sampler is now.</p>
 </section>
 
 <!-- ===================================================================== -->
 <section id="compare">
   <h2><span class="num">4</span> The final test: same budget, side by side</h2>
-  <p>
-    Plain Langevin at the smallest level (the small-σ side of the §2 dilemma) against the annealed schedule of §3. Everything
-    else is held equal:
-  </p>
+  <p>Plain Langevin at the smallest level against the annealed schedule of §3, with everything else equal:</p>
   <div class="fair">
     <div><b>Same start</b>identical initial points</div>
-    <div><b>Same noise</b>identical $\epsilon_0,\epsilon_1,\dots$ (same seed)</div>
+    <div><b>Same noise</b>identical $\epsilon$ sequence (same seed)</div>
     <div><b>Same end</b>both finish at $\sigma_1$ with $\eta=\delta$</div>
     <div><b>Same budget</b>$L\cdot K$ score evaluations each</div>
-    <div><b>Graded against $p_{\sigma_1}$</b>its exact right share $\pi_L\Phi(-z_1)+\pi_R\Phi(z_1)$, with $z_1 = (d/2)/\sqrt{s^2+\sigma_1^2}$ (§3)</div>
+    <div><b>Graded against $p_{\sigma_1}$</b>its exact right share $\pi_L\Phi(-z_1)+\pi_R\Phi(z_1)$ (§3)</div>
   </div>
 
   <details id="settings">
@@ -471,10 +418,8 @@
 <!-- ===================================================================== -->
 <section id="seeds">
   <h2><span class="num">5</span> One run is an anecdote: repeat over seeds</h2>
-  <p>
-    Runs seeds $1,\dots,R$ with the settings of §4 (new initial points and noise each seed, still shared by the two
-    samplers within a seed) and compares the final right-side fraction to the exact value.
-  </p>
+  <p>Repeats §4 for seeds $1,\dots,R$ (new start and noise per seed, shared by both samplers) and compares the final
+    split to the exact value.</p>
   <div class="transport">
     <label class="inline">seeds $R$ <span data-show="seeds"></span>
       <input type="range" min="5" max="50" step="5" data-bind="seeds" /></label>
@@ -492,31 +437,18 @@
 <section id="takeaways">
   <h2><span class="num">6</span> Takeaways</h2>
   <div class="cards">
-    <div><b>1 · The score finds modes; it does not count them.</b> Once the modes are well apart, the score inside a mode
-      does not depend on that mode's weight; the weights only move the line between the modes. Unless the start already
-      has the right split, getting the weights right takes particles crossing between modes.</div>
-    <div><b>2 · No single noise level gets both the split and the shape.</b> At small $\sigma$ the target is right, but
-      crossing takes a time that grows like $e^{\text{barrier}}$ (8.6 nats at $\sigma = 0.5$), so within any practical
-      budget the particles keep roughly the split they started with (§2: 2% reach the right side in 2000 steps, 41% in
-      60,000). At large $\sigma$ they cross constantly, but the target is a blurred $p_\sigma$ with the wrong split
-      (0.61, not 0.80). In between, at $\sigma \approx 1.5$–2, the split comes out right in 2000 steps, but each mode
-      is 1.8–2.2 times too wide.</div>
-    <div><b>3 · Annealing works because the split is settled while crossing is still easy.</b> As $\sigma$ decreases,
-      the split of $p_\sigma$ moves almost entirely while $\sigma$ is large (0.61 → 0.79 between $\sigma = 10$ and ≈ 2.1),
-      where the barrier is below 1 nat. Below that the barrier rises to 8.6 nats, but only 0.01 of the split is left:
-      by the time crossing becomes rare, almost nothing is left to fix.</div>
-    <div><b>4 · Lower σ slowly.</b> A quench freezes the split of the level you jumped from (0.62 instead of 0.80 in the
-      sandbox; "Too few levels" in §4). Too few steps per level leave the particles behind the split of each level (the
-      black curve in §3, the blue band in §4; "Rushed").</div>
-    <div><b>5 · Start high enough.</b> The top of the ladder must sit where the barrier is gone. Starting at
-      $\sigma_L = 1.5$, where it is already 2.5 nats, leaves part of the fixed-level failure ("σ_L too small").</div>
-    <div><b>6 · More steps do not rescue a single level.</b> Ten times the budget moves the fixed level from 0.51 to 0.52 —
-      the problem is exponential in the barrier, not linear in the step count ("10× budget").</div>
-    <div><b>7 · Step sizes scale with $\sigma_\ell^2$, within limits.</b> Too large a $\delta$ breaks
-      $\eta_\ell&lt;2(s^2+\sigma_\ell^2)$ at the top levels first, and the annealed chain diverges ("δ too large").</div>
-    <div><b>Next (lecture 3).</b> Let the ladder become continuous and the noising becomes the variance-exploding SDE;
-      sampling then follows its reverse-time SDE, and Langevin steps like these return as the "corrector" in
-      predictor–corrector samplers (Song et al., 2021).</div>
+    <div><b>1 · The score finds modes; it does not count them.</b> Inside a mode the weight drops out of the score.
+      Fixing the weights takes particles crossing between modes.</div>
+    <div><b>2 · One noise level cannot do both.</b> Small σ: right target, but crossing takes $\sim e^{\text{barrier}}$
+      (8.6 nats). Large σ: free crossing, wrong target (61%). In between: right split, modes about twice too wide.</div>
+    <div><b>3 · Annealing works because of the order.</b> The split moves (61% → 79%) while the barrier is under 1 nat;
+      when the barrier reaches 8.6 nats, only 0.01 is left to move.</div>
+    <div><b>4 · The schedule matters.</b> Start where there is no barrier, lower σ slowly (a quench keeps 61%), and keep
+      $\eta_\ell &lt; 2(s^2+\sigma_\ell^2)$.</div>
+    <div><b>5 · More steps do not rescue one level.</b> Ten times the budget: 0.51 → 0.52. The cost is exponential in
+      the barrier.</div>
+    <div><b>Next (lecture 3).</b> A continuous ladder is the variance-exploding SDE; these Langevin steps return as the
+      "corrector" of predictor–corrector samplers (Song et al., 2021).</div>
   </div>
   <h3>References</h3>
   <ul class="refs">
